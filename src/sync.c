@@ -111,20 +111,15 @@ void res_release(pcb_t *p, resource_t *r, int n)
 }
 
 /*
- * TODO checkpoint 1: deadlock detection.
- * The kernel calls this every cfg.deadlock_interval ticks (never if it is 0).
- * Two ways to do it, choose one:
- *   - Wait-for graph (one instance per resource): build it from
- *     resources[].waiters, requested[] and allocated[]. A cycle is a deadlock.
- *   - Detection algorithm of Sec. 8.6.2 (several instances), with
- *     Available = r->available, Allocation = r->allocated and
- *     Request = r->requested.
- * Print the deadlocked processes in exactly this format, pids from small to
- * large, because tests/run.sh looks for it:
+ * Deadlock detection (checkpoint 1), called every cfg.deadlock_interval ticks
+ * (never if it is 0). Uses the detection algorithm of Sec. 8.6.2 (several
+ * instances), with Available = r->available, Allocation = r->allocated and
+ * Request = r->requested. Only resources are checked, not semaphores.
+ * Deadlocked processes are printed as
  *     DEADLOCK t=<now> pids: 1 2
- * After that you can kill a victim with kernel_abort(p) (see kernel.h) or
- * only report it and let --max-ticks end the run. If you only report, print
- * each deadlock once. workloads/deadlock.txt must be detected.
+ * (pids from small to large, tests/run.sh looks for it). The deadlock is only
+ * reported, once per deadlocked set; no victim is killed, so --max-ticks ends
+ * the run.
  */
 
 void deadlock_check(void)
@@ -204,8 +199,8 @@ void deadlock_check(void)
 
     } while (changed);
 
-// Any remaining unfinished process is deadlocked. //
-// Report only when the detected set changes.//
+    /* Any process still not finished is deadlocked.
+     * Report only when the deadlocked set changes. */
     bool deadlocked[MAX_PROCS + 1] = {false};
     bool any = false;
     bool different = false;
