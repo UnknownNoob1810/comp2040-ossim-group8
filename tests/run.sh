@@ -56,8 +56,8 @@ for s in sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
 done
-# TODO: add hand-computed avg_waiting / avg_response for every scheduler on
-# workloads/arrivals.txt (and show the Gantt chart in your design note).
+# Expected avg_waiting / avg_response / avg_turnaround for every
+# scheduler on workloads/arrivals.txt (quantum 2).
 
 # SJF
 check "SJF: average waiting = 10.00" \
@@ -98,7 +98,7 @@ check "MLFQ: average response = 0.00" \
 
 check "MLFQ: average turnaround = 23.17" \
       "$BIN workloads/arrivals.txt --sched mlfq --quantum 2 --no-paging" "avg_turnaround=23.17"
-      
+
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
