@@ -1,11 +1,9 @@
 /*
  * sched.c: CPU schedulers.
  *
- * FCFS and RR are given. TODO checkpoint 1: sjf, srtf, prio, mlfq.
- * Each one is a scheduler_t with the same hooks as FCFS and RR. There are
- * notes above each stub. Functions you will probably need:
+ * FCFS and RR are given; SJF, SRTF, PRIO and MLFQ are done (checkpoint 1).
+ * Each one is a scheduler_t with the same hooks as FCFS and RR. Helpers used:
  *   proc_burst_remaining(p)   ticks left in p's current cpu burst
- *   proc_total_remaining(p)   cpu ticks left in the whole process
  *   q_pop_min(&q, key)        remove the element with the smallest key
  *   q_min_key(&q, key)        the smallest key, without removing (for preemption)
  */
@@ -57,55 +55,54 @@ static scheduler_t sched_rr = {
 };
 
 /* SJF
- * TODO: shortest job first, non-preemptive.
- *   pick(): q_pop_min(&q, key) with key = proc_burst_remaining
- *   should_preempt(): always false
- * For your report: ossim knows the exact length of the next burst, a real
- * OS does not. How would you add exponential averaging (Sec. 5.3.2)? */
+ * Shortest job first, non-preemptive. pick() takes the ready process with
+ * the shortest remaining cpu burst; should_preempt() is always false.
+ * ossim knows the exact length of the next burst; a real OS would estimate
+ * it with exponential averaging (Sec. 5.3.2). */
 static queue_t sjf_q;
 
-//  Return the remaining length of the current CPU burst //
+/* Return the remaining length of the current CPU burst */
 static int sjf_key(const pcb_t *p) {
     return proc_burst_remaining(p);
 }
 
-// Initialize the ready queue //
+/* Initialize the ready queue */
 static void sjf_init(void) {
     q_init(&sjf_q);
 }
 
-// Add a ready process to the queue //
+/* Add a ready process to the queue */
 static void sjf_enqueue(pcb_t *p) {
     q_push(&sjf_q, p);
 }
 
-// SJF is non-preemptive //
+/* SJF is non-preemptive */
 static bool sjf_should_preempt(pcb_t *r) {
     (void)r;
     return false;
 }
 
-// Choose the process with the shortest CPU burst //
+/* Choose the process with the shortest CPU burst */
 static pcb_t *sjf_pick(void) {
     return q_pop_min(&sjf_q, sjf_key);
 }
 
-// No special action required on dispatch //
+/* No special action required on dispatch */
 static void sjf_on_dispatch(pcb_t *p) {
     (void)p;
 }
 
-// No special action required after each CPU tick //
+/* No special action required after each CPU tick */
 static void sjf_on_tick(pcb_t *r) {
     (void)r;
 }
 
-// Return the number of ready processes //
+/* Return the number of ready processes */
 static int sjf_ready_count(void) {
     return q_size(&sjf_q);
 }
 
-// Register the SJF scheduler //
+/* Register the SJF scheduler */
 static scheduler_t sched_sjf = {
     "sjf",
     sjf_init,
@@ -118,8 +115,8 @@ static scheduler_t sched_sjf = {
 };
 
 /* SRTF
- * TODO: SJF with preemption. should_preempt(r) is true when a READY process
- * has less left of its burst than r, that is q_min_key(&q, key) < key(r). */
+ * SJF with preemption: the running process r is preempted when a READY
+ * process has less left of its burst, that is q_min_key(&q, key) < key(r). */
 static queue_t srtf_q;
 
 /* Return the remaining time of the current CPU burst */
@@ -182,9 +179,8 @@ static scheduler_t sched_srtf = {
 };
 
 /* PRIO
- * TODO: priority with preemption (smaller number = higher priority), and RR
- * between processes of the same priority. Low priorities can starve; aging
- * is a stretch goal. */
+ * Preemptive priority (smaller number = higher priority), with RR between
+ * processes of the same priority. No aging, so low priorities can starve. */
 static queue_t prio_q;
 
 /* Smaller priority number means higher priority */
@@ -269,10 +265,11 @@ static scheduler_t sched_prio = {
 };
 
 /* MLFQ
- * TODO: multilevel feedback queue with 3 levels, RR with quantum q, 2q and
- * 4q. A process that uses its whole quantum goes down one level. A process
- * that blocks before the quantum ends stays where it is. Every 20 ticks,
- * move everyone back to level 0 so nobody starves. Use p->level. */
+ * Multilevel feedback queue with 3 levels, RR with quantum q, 2q and 4q.
+ * A process that uses its whole quantum goes down one level; one that blocks
+ * before the quantum ends stays where it is. A process preempted by a higher
+ * level keeps the unused part of its quantum. Every 20 ticks everyone goes
+ * back to level 0 so nobody starves. */
 static queue_t mlfq_q[3];
 static tick_t mlfq_last_boost;
 static pcb_t *mlfq_preempted;
