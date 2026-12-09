@@ -97,6 +97,7 @@ void workload_load(const char *path)
             if (cur->arrival < 0) perr("arrive must be >= 0", NULL);
         } else if (strcmp(tok[0], "end") == 0) {
             if (!cur) perr("'end' without process", NULL);
+            if (nt != 1) perr("usage: end", NULL);
             if (cur->nops == 0) perr("process has no operations", cur->name);
             cur = NULL;
         } else {
