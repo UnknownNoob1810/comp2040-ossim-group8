@@ -1,6 +1,15 @@
 # Checkpoint 2 design note
 
-The group will extend `ossim` with Stride Scheduling and Deadlock Recovery. The options below are proposed interfaces. The tables give expected results for implementation tests.
+The group will extend `ossim` with Stride Scheduling and Deadlock Recovery. The options below are proposed interfaces.
+
+## Team assignments
+
+| Member | Checkpoint 2 (Week 12) | Final submission and demo (Week 15) |
+|---|---|---|
+| TV1 — Memory | Implement LRU and Clock. Verify 15 FIFO and 12 LRU faults with three frames. Add a Clock test with a hand-computed fault count. | Measure how the number of frames affects page-fault rate and CPU utilization. |
+| TV2 — Disk | Implement SSTF, SCAN and C-LOOK. Verify head movements of 236, 236 and 322 cylinders, respectively, and the FCFS baseline of 640. | Integrate the final build, run the full test suite and demonstrate how the head travels under each policy. |
+| **PTHung-s — Workload generator and Theme 4** | Build the workload generator and verify its output by running generated files through `ossim`. Finalize the hand-computed 3:2:1 Stride schedule. | Implement Stride Scheduling, check the Gantt trace against `A B C A B A`, and compare per-process CPU shares with MLFQ. |
+| TV4 — Deadlock and Theme 8 | Prepare the two-process deadlock workload, calculate the victim under each policy and complete the Section 8.6.2 test case. Update the design note with memory and disk results and both theme plans. | Implement Deadlock Recovery, verify that the survivor resumes after resource release, and measure recovery delay and discarded CPU ticks. |
 
 ## Theme 4 — Proportional-Share Scheduling
 
