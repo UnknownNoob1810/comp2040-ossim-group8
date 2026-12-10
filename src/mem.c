@@ -1,11 +1,9 @@
 /*
  * mem.c: paging with global replacement.
  *
- * FIFO is given: it evicts the page that was loaded first.
- * TODO checkpoint 2: LRU with frames[i].last_used, and Clock with a hand
- * that goes round the frame table and frames[i].referenced (set on every
- * hit, cleared when the hand passes). Both are replacer_t, like FIFO. Put
- * them in all[] below when they work.
+ * FIFO (given) evicts the page that was loaded first.
+ * LRU (checkpoint 2) evicts the page whose last reference is oldest.
+ * Clock (checkpoint 2) is second chance with a hand over the frame table.
  */
 #include <string.h>
 #include "mem.h"
@@ -34,19 +32,62 @@ static void fifo_on_install(int f) { frames[f].loaded_at = now; }
 static replacer_t rep_fifo = { "fifo", fifo_init, fifo_victim, fifo_on_hit, fifo_on_install };
 
 /* LRU
- * TODO: the victim is the frame with the smallest last_used, among frames
- * with used && !loading. last_used has to be updated on every hit. Look at
- * mem_access() below before you do it again in on_hit. */
-static void lru_init(void) { die("replacement 'lru' is not implemented yet (src/mem.c)"); }
-static replacer_t rep_lru = { "lru", lru_init, NULL, NULL, NULL };
+ * The victim is the evictable frame (used && !loading) whose page was
+ * referenced longest ago, i.e. the smallest last_used. mem_access() already
+ * sets last_used on every hit and mem_install() sets it when the page
+ * arrives, so on_hit and on_install have nothing left to do. Ties (same
+ * last_used) go to the lower frame index. */
+static void lru_init(void) {}
 
-/* Clock
- * TODO: second chance. Keep a `hand` that stays between calls. Move it
- * round the frames: if referenced is true, clear it and go on; the first
- * frame with referenced == false is the victim. Skip frames that are free
- * or still loading. */
-static void clock_init(void) { die("replacement 'clock' is not implemented yet (src/mem.c)"); }
-static replacer_t rep_clock = { "clock", clock_init, NULL, NULL, NULL };
+static int lru_victim(void)
+{
+    int best = -1;
+    for (int i = 0; i < nframes; i++) {
+        if (!frames[i].used || frames[i].loading) continue;
+        if (best < 0 || frames[i].last_used < frames[best].last_used) best = i;
+    }
+    return best;
+}
+
+static void lru_on_hit(int f)     { (void)f; }
+static void lru_on_install(int f) { (void)f; }
+
+static replacer_t rep_lru = { "lru", lru_init, lru_victim, lru_on_hit, lru_on_install };
+
+/* Clock (second chance)
+ * The hand stays where it stopped between calls. At each frame it visits:
+ *   - free or still loading: skip it;
+ *   - referenced == true:    clear the bit (second chance) and go on;
+ *   - referenced == false:   this is the victim.
+ * The hand then points to the frame after the victim, so the page that is
+ * loaded into the victim's frame is the last one the hand will meet again.
+ * The reference bit is set by mem_access() on a hit and by mem_install()
+ * when a page arrives, so a new page also gets one second chance.
+ * Two turns are always enough: the first turn clears every bit it meets,
+ * and victim() is only called when some frame is used && !loading. */
+static int clock_hand = 0;
+
+static void clock_init(void) { clock_hand = 0; }
+
+static int clock_victim(void)
+{
+    for (int step = 0; step < 2 * nframes; step++) {
+        int i = clock_hand;
+        clock_hand = (clock_hand + 1) % nframes;
+        if (!frames[i].used || frames[i].loading) continue;
+        if (frames[i].referenced) {
+            frames[i].referenced = false;
+            continue;
+        }
+        return i;
+    }
+    return -1;   /* only if no frame can be evicted; mem_access() stops then */
+}
+
+static void clock_on_hit(int f)     { (void)f; }
+static void clock_on_install(int f) { (void)f; }
+
+static replacer_t rep_clock = { "clock", clock_init, clock_victim, clock_on_hit, clock_on_install };
 
 static replacer_t *all[] = { &rep_fifo, &rep_lru, &rep_clock };
 

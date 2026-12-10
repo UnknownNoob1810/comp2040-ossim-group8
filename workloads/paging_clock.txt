@@ -1,0 +1,43 @@
+# Clock (second chance) on the textbook reference string, 3 frames.
+# The textbook gives FIFO 15 and LRU 12 for this string but no Clock number,
+# so this one was computed by hand. Expected: 14 page faults.
+#   ./ossim workloads/paging_clock.txt --frames 3 --replace clock
+#
+# Rules used (the same as src/mem.c):
+#   - a free frame is used first, lowest index, without moving the hand;
+#   - a page gets reference bit 1 when it is loaded and on every hit;
+#   - on a fault the hand clears 1-bits and stops at the first 0-bit frame,
+#     which is the victim; the hand then points to the next frame.
+#
+# Trace: frames F0 F1 F2 as page(bit), '>' marks the hand after the step.
+#   ref  result  F0     F1     F2
+#    7   fault  >7(1)   -      -
+#    0   fault  >7(1)   0(1)   -
+#    1   fault  >7(1)   0(1)   1(1)
+#    2   fault   2(1)  >0(0)   1(0)    full turn clears all, evict 7
+#    0   hit     2(1)  >0(1)   1(0)
+#    3   fault  >2(1)   0(0)   3(1)    0 cleared, evict 1
+#    0   hit    >2(1)   0(1)   3(1)
+#    4   fault   4(1)  >0(0)   3(0)    full turn, evict 2
+#    2   fault   4(1)   2(1)  >3(0)    evict 0
+#    3   hit     4(1)   2(1)  >3(1)
+#    0   fault  >4(0)   2(0)   0(1)    full turn, evict 3
+#    3   fault   3(1)  >2(0)   0(1)    evict 4
+#    0   hit     3(1)  >2(0)   0(1)
+#    3   hit     3(1)  >2(0)   0(1)
+#    2   hit     3(1)  >2(1)   0(1)
+#    1   fault   3(0)   1(1)  >0(0)    full turn, evict 2
+#    2   fault  >3(0)   1(1)   2(1)    evict 0
+#    0   fault   0(1)  >1(1)   2(1)    evict 3
+#    1   hit     0(1)  >1(1)   2(1)
+#    7   fault   0(0)   7(1)  >2(0)    full turn, evict 1
+#    0   hit     0(1)   7(1)  >2(0)
+#    1   fault  >0(1)   7(1)   1(1)    evict 2
+# Faults: 14 (FIFO 15 > Clock 14 > LRU 12). The first place where Clock and
+# FIFO differ is the 6th reference (3): page 0 was just used, so the hand
+# gives it a second chance and evicts 1, where FIFO evicts 0 and then
+# faults on the very next reference.
+
+process P1 arrive=0 pages=8
+    cpu 22 refs=7,0,1,2,0,3,0,4,2,3,0,3,0,3,2,1,2,0,1,7,0,1
+end
