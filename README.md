@@ -37,7 +37,26 @@ FAIL once it is.
 |---|---|---|
 | Checkpoint 1 | SJF, SRTF, PRIO, MLFQ in `src/sched.c` | done, tests pass |
 | Checkpoint 1 | `deadlock_check()` in `src/sync.c` (Sec. 8.6.2 detection algorithm) | done, tests pass |
-| Checkpoint 2 | LRU and Clock in `src/mem.c` | not started |
-| Checkpoint 2 | SSTF, SCAN, C-LOOK in `src/disk.c` | not started |
+| Checkpoint 2 | LRU and Clock in `src/mem.c` | done, tests pass |
+| Checkpoint 2 | SSTF, SCAN, C-LOOK in `src/disk.c` | done, tests pass |
+| Checkpoint 2 | workload generator `tools/gen_workload.py` | done, tests pass |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
+The hand-computed Clock trace is in `workloads/paging_clock.txt`.
+
+## Workload generator
+
+`tools/gen_workload.py` (Python 3, standard library only) writes a random
+workload to stdout. The same arguments and seed always give the same file.
+
+```
+python3 tools/gen_workload.py --seed 1 --procs 10 > workloads/gen_s1.txt
+python3 tools/gen_workload.py --help
+```
+
+The options set the arrival rate, CPU burst lengths, I/O intensity
+(`--io-len`, `--disk-frac`), random or localized disk requests
+(`--disk-pattern`, `--disk-spread`) and the locality of page references
+(`--locality`, `--window`). With many processes and few frames, global
+replacement can thrash so badly that nobody finishes before `--max-ticks`:
+a page is evicted before its owner gets the CPU to use it.
