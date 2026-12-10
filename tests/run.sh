@@ -102,7 +102,21 @@ check "MLFQ: average turnaround = 23.17" \
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
-# TODO: a Clock case you computed by hand (the textbook has none, make one).
+
+# Clock: hand-computed, the trace is in workloads/paging_clock.txt.
+check "Paging: Clock, 3 frames -> 14 faults (hand-computed)" \
+      "$BIN workloads/paging_clock.txt --frames 3 --replace clock" "page_faults=14"
+
+# Belady's anomaly (Sec. 10.4.2): FIFO gets MORE faults with 4 frames than
+# with 3 on 1,2,3,4,1,2,5,1,2,3,4,5. LRU is a stack algorithm and cannot.
+check "Belady: FIFO, 3 frames -> 9 faults" \
+      "$BIN workloads/paging_belady.txt --frames 3 --replace fifo" "page_faults=9"
+check "Belady: FIFO, 4 frames -> 10 faults (more frames, more faults)" \
+      "$BIN workloads/paging_belady.txt --frames 4 --replace fifo" "page_faults=10"
+check "Belady: LRU, 3 frames -> 10 faults" \
+      "$BIN workloads/paging_belady.txt --frames 3 --replace lru" "page_faults=10"
+check "Belady: LRU, 4 frames -> 8 faults (no anomaly)" \
+      "$BIN workloads/paging_belady.txt --frames 4 --replace lru" "page_faults=8"
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
@@ -110,6 +124,37 @@ check "Disk: SCAN moving down, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk scan" "head_movement=236"
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
+
+# The other direction of the same queue, computed by hand:
+#   SCAN up:     53 -> 65 67 98 122 124 183 -> edge 199 -> 37 14
+#                = 130 + 16 + 162 + 23 = 331
+#   C-LOOK down: 53 -> 37 14 -> jump 183 -> 124 122 98 67 65
+#                = 39 + 169 + 118 = 326
+check "Disk: SCAN moving up, head 53 -> 331 (hand-computed)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk scan" "head_movement=331"
+check "Disk: C-LOOK moving down, head 53 -> 326 (hand-computed)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk clook" "head_movement=326"
+
+# Workload generator: the same seed gives the same file, and a generated
+# workload runs to the end under every policy. Needs python3.
+if command -v python3 >/dev/null 2>&1; then
+    GEN="python3 tools/gen_workload.py"
+    TMP=${TMPDIR:-/tmp}/ossim_gen_$$
+    $GEN --seed 7 --procs 8 > "$TMP.a.txt"
+    $GEN --seed 7 --procs 8 > "$TMP.b.txt"
+    if cmp -s "$TMP.a.txt" "$TMP.b.txt"; then
+        echo "PASS  Generator: same seed, same workload"; pass=$((pass + 1))
+    else
+        echo "FAIL  Generator: same seed gave different workloads"; fail=1
+    fi
+    check "Generator: workload finishes (mlfq, clock, scan, 8 frames)" \
+          "$BIN $TMP.a.txt --sched mlfq --quantum 2 --frames 8 --replace clock --disk scan" "finished=8/8"
+    check "Generator: workload finishes (srtf, lru, clook, 4 frames)" \
+          "$BIN $TMP.a.txt --sched srtf --frames 4 --replace lru --disk clook" "finished=8/8"
+    rm -f "$TMP.a.txt" "$TMP.b.txt"
+else
+    echo "SKIP  Generator checks (python3 not found)"; skip=$((skip + 1))
+fi
 
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
