@@ -9,7 +9,46 @@ The group will extend `ossim` with Stride Scheduling and Deadlock Recovery. The 
 | TV1 — Memory | Implement LRU and Clock. Verify 15 FIFO and 12 LRU faults with three frames. Add a Clock test with a hand-computed fault count. | Measure how the number of frames affects page-fault rate and CPU utilization. |
 | TV2 — Disk | Implement SSTF, SCAN and C-LOOK. Verify head movements of 236, 236 and 322 cylinders, respectively, and the FCFS baseline of 640. | Integrate the final build, run the full test suite and demonstrate how the head travels under each policy. |
 | **PTHung-s — Workload generator and Theme 4** | Build the workload generator and verify its output by running generated files through `ossim`. Finalize the hand-computed 3:2:1 Stride schedule. | Implement Stride Scheduling, check the Gantt trace against `A B C A B A`, and compare per-process CPU shares with MLFQ. |
-| TV4 — Deadlock and Theme 8 | Prepare the two-process deadlock workload, calculate the victim under each policy and complete the Section 8.6.2 test case. Update the design note with memory and disk results and both theme plans. | Implement Deadlock Recovery, verify that the survivor resumes after resource release, and measure recovery delay and discarded CPU ticks. |
+| **Nhi Trinh (nyla111) — Deadlock and Theme 8** | Prepare the two-process deadlock workload, calculate the victim under each policy and complete the Section 8.6.2 test case. Update the design note with memory and disk results and both theme plans. | Implement Deadlock Recovery, verify that the survivor resumes after resource release, and measure recovery delay and discarded CPU ticks. |
+
+## Checkpoint 2 results
+
+All numbers below are checked by `make test` (55 checks pass).
+
+### Memory (`src/mem.c`)
+
+Textbook reference string (Sec. 10.4), one process, three frames:
+
+| Policy | Page faults | Source |
+|---|---:|---|
+| FIFO | 15 | textbook Sec. 10.4.2 |
+| LRU | 12 | textbook Sec. 10.4.4 |
+| Clock | 14 | hand-computed, trace in `workloads/paging_clock.txt` |
+
+Clock lies between FIFO and LRU, as expected for an approximation of LRU. Belady's anomaly (`workloads/paging_belady.txt`): FIFO gets 9 faults with three frames and 10 with four, while LRU gets 10 and 8, so only FIFO gets worse with more frames.
+
+### Disk (`src/disk.c`)
+
+Textbook queue 98, 183, 37, 122, 14, 124, 65, 67 with the head at 53 (Sec. 11.2):
+
+| Policy | Head movement (cylinders) |
+|---|---:|
+| FCFS | 640 |
+| SSTF | 236 |
+| SCAN, moving down | 236 |
+| C-LOOK, moving up | 322 |
+
+Further hand-computed cases: SCAN moving up 331, C-LOOK moving down 326, and heads that start at an edge. With requests that arrive while the disk is busy (`workloads/disk_staggered.txt`) the movements are FCFS 185, SSTF 130, SCAN 318 and C-LOOK 160. `workloads/disk_starvation.txt` shows SSTF serving a far request last (done at t=45), while FCFS and SCAN serve it by t=10 and t=20.
+
+### Deadlock fixtures (`src/sync.c`)
+
+| Workload | Expected | Result |
+|---|---|---|
+| `deadlock_8_6_2.txt` (textbook table) | P1..P4 deadlocked, P0 finishes | `DEADLOCK ... pids: 2 3 4 5`, 1/5 finish |
+| `deadlock_8_6_2_safe.txt` (P2 requests 0 0 0) | no deadlock | 5/5 finish |
+| `deadlock_recovery.txt` (two-process cycle) | A (5 CPU ticks) and B (3 CPU ticks) deadlocked | `pids: 1 2`, cpu 5 and 3 |
+
+A process in ossim waits for one resource at a time, so P1's textbook request (2, 0, 2) is made as 2 of A first and 2 of C after that. With Available (0, 0, 0) this gives the same detection result.
 
 ## Theme 4 — Proportional-Share Scheduling
 

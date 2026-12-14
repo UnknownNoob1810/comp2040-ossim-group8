@@ -40,6 +40,8 @@ FAIL once it is.
 | Checkpoint 2 | LRU and Clock in `src/mem.c` | done, tests pass |
 | Checkpoint 2 | SSTF, SCAN, C-LOOK in `src/disk.c` | done, tests pass |
 | Checkpoint 2 | workload generator `tools/gen_workload.py` | done, tests pass |
+| Checkpoint 2 | experiment runner `tools/run_experiments.sh` | done |
+| Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
