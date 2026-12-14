@@ -170,17 +170,20 @@ check "SSTF starvation: SCAN serves it within one sweep, done at t=20" \
 if command -v python3 >/dev/null 2>&1; then
     GEN="python3 tools/gen_workload.py"
     TMP=${TMPDIR:-/tmp}/ossim_gen_$$
-    $GEN --seed 7 --procs 8 > "$TMP.a.txt"
-    $GEN --seed 7 --procs 8 > "$TMP.b.txt"
-    if cmp -s "$TMP.a.txt" "$TMP.b.txt"; then
-        echo "PASS  Generator: same seed, same workload"; pass=$((pass + 1))
+    if $GEN --seed 7 --procs 8 > "$TMP.a.txt" &&
+       $GEN --seed 7 --procs 8 > "$TMP.b.txt"; then
+        if cmp -s "$TMP.a.txt" "$TMP.b.txt"; then
+            echo "PASS  Generator: same seed, same workload"; pass=$((pass + 1))
+        else
+            echo "FAIL  Generator: same seed gave different workloads"; fail=1
+        fi
+        check "Generator: workload finishes (mlfq, clock, scan, 8 frames)" \
+              "$BIN $TMP.a.txt --sched mlfq --quantum 2 --frames 8 --replace clock --disk scan" "finished=8/8"
+        check "Generator: workload finishes (srtf, lru, clook, 4 frames)" \
+              "$BIN $TMP.a.txt --sched srtf --frames 4 --replace lru --disk clook" "finished=8/8"
     else
-        echo "FAIL  Generator: same seed gave different workloads"; fail=1
+        echo "FAIL  Generator: workload generation failed"; fail=1
     fi
-    check "Generator: workload finishes (mlfq, clock, scan, 8 frames)" \
-          "$BIN $TMP.a.txt --sched mlfq --quantum 2 --frames 8 --replace clock --disk scan" "finished=8/8"
-    check "Generator: workload finishes (srtf, lru, clook, 4 frames)" \
-          "$BIN $TMP.a.txt --sched srtf --frames 4 --replace lru --disk clook" "finished=8/8"
     rm -f "$TMP.a.txt" "$TMP.b.txt"
 else
     echo "SKIP  Generator checks (python3 not found)"; skip=$((skip + 1))
