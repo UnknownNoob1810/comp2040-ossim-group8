@@ -54,6 +54,34 @@ python3 tools/gen_workload.py --seed 1 --procs 10 > workloads/gen_s1.txt
 python3 tools/gen_workload.py --help
 ```
 
+## Experiments
+
+`tools/run_experiments.sh` runs the core experiments over 10 seeds and writes
+CSV files to `results/` (one row per run, and `<exp>_mean.csv` averaged over
+the seeds):
+
+```
+make
+sh tools/run_experiments.sh all            # or: disk | sched | frames
+SEEDS="1 2 3" sh tools/run_experiments.sh sched
+```
+
+| Experiment | Question | Varied |
+|---|---|---|
+| `disk` | head movement and disk wait of the four disk schedulers | random vs localized requests |
+| `sched` | waiting and response time of the six CPU schedulers | I/O length (I/O intensity) |
+| `frames` | page-fault rate and CPU utilization, onset of thrashing | number of frames, FIFO/LRU/Clock |
+
+## Extra disk tests
+
+Besides the textbook queue, `tests/run.sh` checks hand-computed cases in
+`workloads/disk_staggered.txt` (requests that arrive while the disk is busy:
+FCFS 185, SSTF 130, SCAN 318, C-LOOK 160) and `workloads/disk_starvation.txt`
+(SSTF serves a far request last, FCFS and SCAN do not), plus heads that start
+at an edge. The hand computation is written at the top of each file.
+
+## Generator options
+
 The options set the arrival rate, CPU burst lengths, I/O intensity
 (`--io-len`, `--disk-frac`), random or localized disk requests
 (`--disk-pattern`, `--disk-spread`) and the locality of page references
