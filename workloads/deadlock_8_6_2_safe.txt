@@ -1,0 +1,65 @@
+# Textbook Sec. 8.6.2, first case: the same table as
+# workloads/deadlock_8_6_2.txt, but P2 requests nothing more (0 0 0).
+# Processes P0..P4 get pids 1..5.
+#
+# Hand computation (Work = Available = 0 0 0):
+#   P0 (no request) -> Work = 0 1 0
+#   P2 (no request) -> Work = 3 1 3
+#   P3 (A 1)        -> Work = 5 2 4
+#   P4 (C 2)        -> Work = 5 2 6
+#   P1 (A 2)        -> Work = 7 2 6
+#   Every process can finish, so there is no deadlock: no DEADLOCK line and
+#   all five processes finish. The textbook order is P0, P2, P3, P1, P4;
+#   scanning by pid gives P0, P2, P3, P4, P1, which is also a safe order.
+#
+#   ./ossim workloads/deadlock_8_6_2_safe.txt --sched rr --quantum 2 --deadlock-every 1 --max-ticks 80 --no-paging
+
+resource A 7
+resource B 2
+resource C 6
+
+# Every process takes its allocation in its first ticks, then computes, then
+# makes its request once all allocations are done.
+process P0 arrive=0 pages=1
+    acquire B 1
+    cpu 4
+    release B 1
+end
+
+process P1 arrive=0 pages=1
+    acquire A 2
+    cpu 6
+    acquire A 2
+    acquire C 2
+    cpu 1
+    release C 2
+    release A 4
+end
+
+process P2 arrive=0 pages=1
+    acquire A 3
+    acquire C 3
+    cpu 7
+    release C 3
+    release A 3
+end
+
+process P3 arrive=0 pages=1
+    acquire A 2
+    acquire B 1
+    acquire C 1
+    cpu 6
+    acquire A 1
+    cpu 1
+    release A 3
+    release B 1
+    release C 1
+end
+
+process P4 arrive=0 pages=1
+    acquire C 2
+    cpu 6
+    acquire C 2
+    cpu 1
+    release C 4
+end

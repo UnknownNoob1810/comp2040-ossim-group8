@@ -1,0 +1,81 @@
+# Deadlock detection example of textbook Sec. 8.6.2 (several instances of
+# each resource type). Processes P0..P4 get pids 1..5.
+#
+# Snapshot after every process holds its allocation and waits for its request
+# (Available = 0 0 0):
+#
+#         Allocation   Request
+#         A  B  C      A  B  C
+#   P0    0  1  0      0  0  0
+#   P1    2  0  0      2  0  2
+#   P2    3  0  3      0  0  1
+#   P3    2  1  1      1  0  0
+#   P4    0  0  2      0  0  2
+#
+# A process in ossim waits for one resource at a time, so P1 first waits for
+# 2 of A and asks for 2 of C only after it gets them. This does not change the
+# result: with Available = 0 0 0 neither request can be met.
+#
+# Hand computation of the detection algorithm (Work = Available = 0 0 0):
+#   P0 has no request -> Finish[P0], Work = 0 1 0
+#   (in the run P0 really finishes at t=12 and returns its B, the same step)
+#   P1 needs A 2 > 0, P2 needs C 1 > 0, P3 needs A 1 > 0, P4 needs C 2 > 0
+#   No other process can finish, so P1, P2, P3, P4 are deadlocked
+#   -> DEADLOCK ... pids: 2 3 4 5
+#
+#   ./ossim workloads/deadlock_8_6_2.txt --sched rr --quantum 2 --deadlock-every 1 --max-ticks 80 --no-paging
+#
+# workloads/deadlock_8_6_2_safe.txt is the same table with P2's request set
+# to 0 0 0 (the first case of the textbook), where there is no deadlock.
+
+resource A 7
+resource B 2
+resource C 6
+
+# Every process takes its allocation in its first ticks, then computes, then
+# makes its request once all allocations are done.
+process P0 arrive=0 pages=1
+    acquire B 1
+    cpu 4
+    release B 1
+end
+
+process P1 arrive=0 pages=1
+    acquire A 2
+    cpu 6
+    acquire A 2
+    acquire C 2
+    cpu 1
+    release C 2
+    release A 4
+end
+
+process P2 arrive=0 pages=1
+    acquire A 3
+    acquire C 3
+    cpu 6
+    acquire C 1
+    cpu 1
+    release C 4
+    release A 3
+end
+
+process P3 arrive=0 pages=1
+    acquire A 2
+    acquire B 1
+    acquire C 1
+    cpu 6
+    acquire A 1
+    cpu 1
+    release A 3
+    release B 1
+    release C 1
+end
+
+process P4 arrive=0 pages=1
+    acquire C 2
+    cpu 6
+    acquire C 2
+    cpu 1
+    release C 4
+end

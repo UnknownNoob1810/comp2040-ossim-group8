@@ -52,6 +52,31 @@ check "Mixed workload finishes with 1 frame (faults wait for a frame)" \
 check "Deadlock detection reports A and B (pids 1 2)" \
       "$BIN workloads/deadlock.txt --sched rr --quantum 2 --deadlock-every 5 --max-ticks 60 --no-paging" "pids: 1 2"
 
+# --- checkpoint 2: deadlock fixtures for Theme 8 --------------------------
+# Textbook Sec. 8.6.2 (hand computation at the top of each file).
+DL862="--sched rr --quantum 2 --deadlock-every 1 --max-ticks 80 --no-paging"
+check "Sec. 8.6.2: P1..P4 deadlocked, P0 finishes (pids 2 3 4 5)" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862" "pids: 2 3 4 5"
+check "Sec. 8.6.2: P0 is the only process that finishes" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862" "finished=1/5"
+check "Sec. 8.6.2 with P2's request 0 0 0: no deadlock, all finish" \
+      "$BIN workloads/deadlock_8_6_2_safe.txt $DL862" "finished=5/5"
+
+# Two-process cycle for Deadlock Recovery: A (5 CPU ticks) and B (3 CPU
+# ticks) block on each other. Recovery tests use the cpu column.
+DLREC="$BIN workloads/deadlock_recovery.txt --sched rr --quantum 2 --deadlock-every 1 --max-ticks 60 --no-paging"
+check "Recovery workload: detection reports A and B (pids 1 2)" "$DLREC" "pids: 1 2"
+TMPCSV=${TMPDIR:-/tmp}/ossim_dl_$$.csv
+$DLREC --csv "$TMPCSV" >/dev/null 2>&1 || true
+cpus=$(awk -F, 'NR > 1 { printf "%s=%s ", $2, $9 }' "$TMPCSV" 2>/dev/null)
+rm -f "$TMPCSV"
+if [ "$cpus" = "A=5 B=3 " ]; then
+    echo "PASS  Recovery workload: A used 5 CPU ticks, B used 3 before blocking"; pass=$((pass + 1))
+else
+    echo "FAIL  Recovery workload: CPU ticks before blocking"
+    echo "      expected: A=5 B=3"; echo "      got:      $cpus"; fail=1
+fi
+
 for s in sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
