@@ -1,0 +1,39 @@
+# Two-process deadlock for Theme 8 (Deadlock Recovery), see DESIGN.md.
+# R has 2 units and S has 1 unit.
+#
+#   A (pid 1) takes both units of R, uses 5 CPU ticks in total, then waits for S.
+#   B (pid 2) takes the only unit of S, uses 3 CPU ticks in total, then waits
+#             for one unit of R.
+#
+# Both units of R are held by A, so A waits for B and B waits for A.
+# Detection must report pids 1 and 2:
+#   ./ossim workloads/deadlock_recovery.txt --sched rr --quantum 2 --deadlock-every 1 --max-ticks 60 --no-paging
+#
+# Expected victims once --recover exists (cpu column of the report):
+#   least-cpu -> B (3 ticks discarded), A gets S and finishes
+#   most-held -> A (holds 2 instances), B gets R and finishes
+# After each request is granted, the process runs one more tick and releases
+# everything, so the survivor always finishes.
+
+resource R 2
+resource S 1
+
+process A arrive=0 pages=1
+    cpu 2
+    acquire R 2
+    cpu 3
+    acquire S
+    cpu 1
+    release S
+    release R 2
+end
+
+process B arrive=1 pages=1
+    cpu 1
+    acquire S
+    cpu 2
+    acquire R 1
+    cpu 1
+    release R 1
+    release S
+end
