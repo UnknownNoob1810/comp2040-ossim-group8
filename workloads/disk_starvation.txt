@@ -1,0 +1,50 @@
+# SSTF starvation (textbook Sec. 11.2.2): a far request waits while two
+# processes keep the disk busy with requests near the head.
+#   ./ossim workloads/disk_starvation.txt --no-paging --head 100 \
+#           --seek-cost 0 --transfer-cost 5 --disk sstf --trace
+#
+# With --seek-cost 0 --transfer-cost 5 every request takes 5 ticks. near1 and
+# near2 each submit a new request in the tick their previous one finishes, so
+# when the disk becomes free the other near process always has a request
+# waiting. far submits cylinder 10 at t=1.
+#
+# SSTF, head 100. Disk starts and the nearest waiting request:
+#   t=0  105 (near1)        t=20 105 (near1), far is 94 away
+#   t=5   96 (near2)        t=25  96 (near2)
+#   t=10  95 (near1)        t=30  95 (near1)
+#   t=15 104 (near2)        t=35 104 (near2), then near1 and near2 are done
+#   t=40  10 (far)          move 94, done at t=45
+# The far request waits 39 ticks, behind all 8 near requests. Total head
+# movement 5+9+1+9+1+9+1+9+94 = 138.
+#
+# FCFS: far is the oldest request at t=5: 105 -> 10, move 95, done at t=10.
+#   Total 216.
+# SCAN, moving up: at t=5 nothing waits above 105, so the head goes to the
+#   edge and comes down to 96 (t=5) and 95 (t=10), then reaches 10 at t=15:
+#   move 85, done at t=20. SCAN bounds the wait to about one sweep, but it
+#   pays for it: every turn goes to an edge, and the total is 800.
+
+process near1 arrive=0
+    cpu 1
+    disk 105
+    cpu 1
+    disk 95
+    cpu 1
+    disk 105
+    cpu 1
+    disk 95
+end
+process far arrive=1
+    cpu 1
+    disk 10
+end
+process near2 arrive=2
+    cpu 1
+    disk 96
+    cpu 1
+    disk 104
+    cpu 1
+    disk 96
+    cpu 1
+    disk 104
+end

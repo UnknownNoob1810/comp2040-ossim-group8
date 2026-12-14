@@ -1,0 +1,51 @@
+# Disk requests that arrive while the disk is busy. Every policy sees the
+# same requests, but which ones are waiting depends on when the head is free.
+#   ./ossim workloads/disk_staggered.txt --no-paging --head 50 --direction up \
+#           --seek-cost 0 --transfer-cost 5 --disk scan --trace
+#
+# With --seek-cost 0 --transfer-cost 5 every request takes exactly 5 ticks,
+# whatever the distance, so the timing is the same for all policies and the
+# head movement can be computed by hand. Each process runs 1 CPU tick at its
+# arrival (the CPU is always free then) and submits its request in that tick.
+#
+#   submit tick:  0    1    2    3    6    7
+#   cylinder:     70   30   90   60   80   95
+#
+# The disk starts a request at t=0, 5, 10, 15, 20, 25. At t=0 only 70 is
+# waiting. Hand computation, head 50 moving up:
+#
+#   FCFS    70 30 90 60 80 95             20+40+60+30+20+15        = 185
+#   SSTF    70 60 80 90 95 30             20+10+20+10+5+65         = 130
+#           (at t=10 the head is at 60: 80 is 20 away, 30 and 90 are 30)
+#   SCAN    70 90 95 -> 199 -> 80 60 30   20+20+5+(104+119)+20+30  = 318
+#           (at t=15 nothing is left above 95, so SCAN goes on to the edge)
+#   C-LOOK  70 90 95 -> 30 60 80          20+20+5+65+30+20         = 160
+#           (at t=15 nothing is left above 95, so C-LOOK jumps to 30)
+#
+# SCAN is the worst here: its trip to the edge (199) is wasted, because no
+# request is waiting above 95. C-LOOK turns at the last request instead.
+
+process a arrive=0
+    cpu 1
+    disk 70
+end
+process b arrive=1
+    cpu 1
+    disk 30
+end
+process c arrive=2
+    cpu 1
+    disk 90
+end
+process d arrive=3
+    cpu 1
+    disk 60
+end
+process e arrive=6
+    cpu 1
+    disk 80
+end
+process f arrive=7
+    cpu 1
+    disk 95
+end

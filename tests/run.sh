@@ -135,6 +135,36 @@ check "Disk: SCAN moving up, head 53 -> 331 (hand-computed)" \
 check "Disk: C-LOOK moving down, head 53 -> 326 (hand-computed)" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk clook" "head_movement=326"
 
+# The head starts at an edge, computed by hand:
+#   SCAN up from 199:     already at the edge, turn, 199 -> 14      = 185
+#   SCAN down from 0:     already at the edge, turn, 0 -> 183       = 183
+#   C-LOOK down from 0:   nothing below 0, jump 0 -> 183, -> 14     = 183 + 169 = 352
+check "Disk: SCAN up, head at the top edge 199 -> 185 (hand-computed)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 199 --direction up --disk scan" "head_movement=185"
+check "Disk: SCAN down, head at the bottom edge 0 -> 183 (hand-computed)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 0 --direction down --disk scan" "head_movement=183"
+check "Disk: C-LOOK down, head at 0 -> 352 (hand-computed)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 0 --direction down --disk clook" "head_movement=352"
+
+# Requests that arrive while the disk is busy (workloads/disk_staggered.txt,
+# hand computation in the file). Each request takes 5 ticks.
+STAG="$BIN workloads/disk_staggered.txt --no-paging --head 50 --direction up --seek-cost 0 --transfer-cost 5"
+check "Disk staggered: FCFS -> 185 (hand-computed)"   "$STAG --disk fcfs"  "head_movement=185"
+check "Disk staggered: SSTF -> 130 (hand-computed)"   "$STAG --disk sstf"  "head_movement=130"
+check "Disk staggered: SCAN -> 318 (hand-computed)"   "$STAG --disk scan"  "head_movement=318"
+check "Disk staggered: C-LOOK -> 160 (hand-computed)" "$STAG --disk clook" "head_movement=160"
+
+# SSTF starvation (workloads/disk_starvation.txt): the far request at
+# cylinder 10, submitted at t=1, is served last under SSTF and early under
+# FCFS and SCAN. The check looks for the exact trace line.
+STARVE="$BIN workloads/disk_starvation.txt --no-paging --head 100 --seek-cost 0 --transfer-cost 5 --trace"
+check "SSTF starvation: far request served last, done at t=45" \
+      "$STARVE --disk sstf" "DISK start file-io P2 cyl 10 (move 94, done at t=45)"
+check "SSTF starvation: FCFS serves it second, done at t=10" \
+      "$STARVE --disk fcfs" "DISK start file-io P2 cyl 10 (move 95, done at t=10)"
+check "SSTF starvation: SCAN serves it within one sweep, done at t=20" \
+      "$STARVE --disk scan" "DISK start file-io P2 cyl 10 (move 85, done at t=20)"
+
 # Workload generator: the same seed gives the same file, and a generated
 # workload runs to the end under every policy. Needs python3.
 if command -v python3 >/dev/null 2>&1; then
