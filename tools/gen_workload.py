@@ -30,6 +30,7 @@ Model
 Ranges are written as LO-HI (both included), or as one number.
 """
 import argparse
+import math
 import random
 import sys
 
@@ -159,8 +160,8 @@ def main():
         ap.error("--io-len must be at least 1")
     if args.cylinders < 1 or args.disk_spread < 0 or args.window < 1:
         ap.error("--cylinders, --window must be positive and --disk-spread >= 0")
-    if args.interarrival < 0:
-        ap.error("--interarrival must be >= 0")
+    if not math.isfinite(args.interarrival) or args.interarrival < 0:
+        ap.error("--interarrival must be finite and >= 0")
 
     sys.stdout.write(generate(args) + "\n")
 
