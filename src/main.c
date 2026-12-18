@@ -33,6 +33,7 @@ static void usage(void)
            "  --transfer-cost N   ticks per request once positioned         (default 1)\n"
            "  --max-ticks N       stop after N ticks                        (default %d)\n"
            "  --deadlock-every N  run deadlock_check() every N ticks        (default 0=off)\n"
+           "  --recover NAME      least-cpu | most-held: abort deadlock victims (default off)\n"
            "  --no-paging         disable demand paging (no page faults)\n"
            "  --trace             print every state change\n"
            "  --gantt             print the compressed CPU timeline\n"
@@ -64,7 +65,7 @@ int main(int argc, char **argv)
         .sched_name = "fcfs", .quantum = 4, .frames = 64, .replace_name = "fifo",
         .disk_name = "fcfs", .cylinders = 200, .head = 0, .direction = +1,
         .seek_cost = 1, .seek_speed = 10, .transfer_cost = 1,
-        .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0,
+        .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0, .recover_name = NULL,
         .paging = true, .trace = false, .gantt = false, .csv_path = NULL,
     };
 
@@ -89,6 +90,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--transfer-cost"))  cfg.transfer_cost = need_int(argc, argv, &i);
         else if (!strcmp(a, "--max-ticks"))      cfg.max_ticks = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-every")) cfg.deadlock_interval = need_int(argc, argv, &i);
+        else if (!strcmp(a, "--recover"))        cfg.recover_name = need_str(argc, argv, &i);
         else if (!strcmp(a, "--no-paging"))      cfg.paging = false;
         else if (!strcmp(a, "--trace"))          cfg.trace = true;
         else if (!strcmp(a, "--gantt"))          cfg.gantt = true;
@@ -100,6 +102,11 @@ int main(int argc, char **argv)
     if (!cfg.workload_path) { usage(); return 1; }
     if (cfg.quantum <= 0) die("--quantum must be positive");
     if (cfg.max_ticks <= 0) die("--max-ticks must be positive");
+    if (cfg.recover_name) {
+        if (strcmp(cfg.recover_name, "least-cpu") && strcmp(cfg.recover_name, "most-held"))
+            die("--recover must be 'least-cpu' or 'most-held'");
+        if (cfg.deadlock_interval <= 0) die("--recover needs --deadlock-every N with N > 0");
+    }
 
     workload_load(cfg.workload_path);
     event_init();

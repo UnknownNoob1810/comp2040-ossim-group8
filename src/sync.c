@@ -117,21 +117,27 @@ void res_release(pcb_t *p, resource_t *r, int n)
  * Request = r->requested. Only resources are checked, not semaphores.
  * Deadlocked processes are printed as
  *     DEADLOCK t=<now> pids: 1 2
- * (pids from small to large, tests/run.sh looks for it). The deadlock is only
- * reported, once per deadlocked set; no victim is killed, so --max-ticks ends
- * the run.
+ * (pids from small to large, tests/run.sh looks for it), once per deadlocked
+ * set.
+ *
+ * Deadlock recovery (Theme 8, see DESIGN.md). Without --recover the deadlock
+ * is only reported and --max-ticks ends the run. With --recover least-cpu or
+ * --recover most-held one victim of the deadlocked set is aborted with
+ * kernel_abort(), which releases its allocations and wakes the waiters it
+ * can. The set is then computed again, and another victim is chosen until
+ * no deadlock is left. Every victim is printed as
+ *     RECOVER t=<now> policy=<name> victim=<pid> (<name>) cpu_discarded=<n> released=<n>
  */
 
-void deadlock_check(void)
+/* Fill deadlocked[pid] with the result of the detection algorithm.
+ * Returns the number of deadlocked processes. */
+static int detect(bool deadlocked[])
 {
     /* Work = currently available resources */
     int work[MAX_RES];
 
     /* Finish[pid] tells whether the process can finish */
     bool finish[MAX_PROCS + 1] = {false};
-
-    /* Remember previously reported deadlocks */
-    static bool previously_reported[MAX_PROCS + 1];
 
     for (int j = 0; j < nres; j++) {
         work[j] = resources[j].available;
@@ -199,11 +205,12 @@ void deadlock_check(void)
 
     } while (changed);
 
-    /* Any process still not finished is deadlocked.
-     * Report only when the deadlocked set changes. */
-    bool deadlocked[MAX_PROCS + 1] = {false};
-    bool any = false;
-    bool different = false;
+    /* Any process still not finished is deadlocked. */
+    int count = 0;
+
+    for (int pid = 0; pid <= MAX_PROCS; pid++) {
+        deadlocked[pid] = false;
+    }
 
     for (int i = 0; i < nprocs; i++) {
         int pid = procs[i].pid;
@@ -211,15 +218,120 @@ void deadlock_check(void)
         deadlocked[pid] = !finish[pid];
 
         if (deadlocked[pid]) {
-            any = true;
+            count++;
+        }
+    }
+
+    return count;
+}
+
+/* Instances of every resource type that pid holds. */
+static int held_instances(int pid)
+{
+    int total = 0;
+
+    for (int j = 0; j < nres; j++) {
+        total += resources[j].allocated[pid];
+    }
+
+    return total;
+}
+
+/* How many times a process with this workload name was a victim in this run.
+ * The same job can appear in several episodes, so ties go to the name that
+ * was chosen less often. */
+static char victim_names[MAX_PROCS][MAX_NAME];
+static int  victim_counts[MAX_PROCS];
+static int  nvictim_names = 0;
+
+static int times_victim(const char *name)
+{
+    for (int k = 0; k < nvictim_names; k++) {
+        if (strcmp(victim_names[k], name) == 0) {
+            return victim_counts[k];
+        }
+    }
+
+    return 0;
+}
+
+static void count_victim(const char *name)
+{
+    for (int k = 0; k < nvictim_names; k++) {
+        if (strcmp(victim_names[k], name) == 0) {
+            victim_counts[k]++;
+            return;
+        }
+    }
+
+    if (nvictim_names < MAX_PROCS) {
+        snprintf(victim_names[nvictim_names], MAX_NAME, "%s", name);
+        victim_counts[nvictim_names] = 1;
+        nvictim_names++;
+    }
+}
+
+/*
+ * Choose the victim among the deadlocked processes.
+ *   least-cpu: the fewest CPU ticks used so far (least work discarded)
+ *   most-held: the most allocated instances over all resource types
+ *              (frees the most for the others)
+ * Ties: the name chosen fewer times before, then the lower pid.
+ */
+static pcb_t *choose_victim(const bool deadlocked[])
+{
+    bool most_held = strcmp(cfg.recover_name, "most-held") == 0;
+    pcb_t *best = NULL;
+    long best_score = 0;
+
+    for (int i = 0; i < nprocs; i++) {
+        pcb_t *p = &procs[i];
+
+        if (!deadlocked[p->pid]) {
+            continue;
         }
 
+        /* Larger score is better, so least-cpu uses minus the CPU time. */
+        long score = most_held ? held_instances(p->pid) : -(long)p->cpu_time;
+
+        if (best == NULL || score > best_score) {
+            best = p;
+            best_score = score;
+            continue;
+        }
+
+        if (score < best_score) {
+            continue;
+        }
+
+        int tp = times_victim(p->name), tb = times_victim(best->name);
+
+        if (tp < tb || (tp == tb && p->pid < best->pid)) {
+            best = p;
+        }
+    }
+
+    return best;
+}
+
+void deadlock_check(void)
+{
+    /* Remember previously reported deadlocks */
+    static bool previously_reported[MAX_PROCS + 1];
+
+    bool deadlocked[MAX_PROCS + 1];
+    int count = detect(deadlocked);
+
+    /* Report only when the deadlocked set changes. */
+    bool different = false;
+
+    for (int pid = 1; pid <= MAX_PROCS; pid++) {
         if (deadlocked[pid] != previously_reported[pid]) {
             different = true;
         }
     }
 
-    if (any && different) {
+    if (count > 0 && different) {
         printf("DEADLOCK t=%ld pids:", now);
 
         for (int pid = 1; pid <= MAX_PROCS; pid++) {
@@ -229,6 +341,20 @@ void deadlock_check(void)
         }
 
         printf("\n");
+    }
+
+    /* Recovery: abort one victim at a time until no deadlock is left. */
+    while (cfg.recover_name && count > 0) {
+        pcb_t *v = choose_victim(deadlocked);
+        long discarded = v->cpu_time;
+        int released = held_instances(v->pid);
+
+        printf("RECOVER t=%ld policy=%s victim=%d (%s) cpu_discarded=%ld released=%d\n",
+               now, cfg.recover_name, v->pid, v->name, discarded, released);
+        count_victim(v->name);
+        kernel_abort(v);   /* releases its allocations and wakes waiters */
+
+        count = detect(deadlocked);
     }
 
     /* Store current deadlock state for future checks */

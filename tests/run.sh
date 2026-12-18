@@ -77,6 +77,50 @@ else
     echo "      expected: A=5 B=3"; echo "      got:      $cpus"; fail=1
 fi
 
+# --- final phase: Theme 8, deadlock recovery (--recover) -------------------
+# Two-process cycle (hand computation in DESIGN.md and at the top of the file):
+#   least-cpu -> B (3 CPU ticks discarded), A gets S and finishes
+#   most-held -> A (holds 2 instances), B gets R and finishes
+check "Recovery least-cpu: victim is B (pid 2)" "$DLREC --recover least-cpu" "victim=2"
+check "Recovery least-cpu: 3 CPU ticks discarded" "$DLREC --recover least-cpu" "cpu_discarded=3"
+check "Recovery least-cpu: survivor A gets S after the release" \
+      "$DLREC --recover least-cpu --trace" "P1 granted 1 of 'S'"
+check "Recovery least-cpu: A finishes" "$DLREC --recover least-cpu" "finished=1/2"
+check "Recovery least-cpu: exactly one process aborted" "$DLREC --recover least-cpu" "aborted=1"
+check "Recovery most-held: victim is A (pid 1)" "$DLREC --recover most-held" "victim=1"
+check "Recovery most-held: 5 CPU ticks discarded" "$DLREC --recover most-held" "cpu_discarded=5"
+check "Recovery most-held: survivor B gets R after the release" \
+      "$DLREC --recover most-held --trace" "P2 granted 1 of 'R'"
+check "Recovery most-held: B finishes" "$DLREC --recover most-held" "finished=1/2"
+check "Recovery most-held: exactly one process aborted" "$DLREC --recover most-held" "aborted=1"
+for pol in least-cpu most-held; do
+    out=$($DLREC --recover $pol 2>&1) || true
+    nd=$(echo "$out" | grep -c '^DEADLOCK'); nr=$(echo "$out" | grep -c '^RECOVER')
+    if [ "$nd" = 1 ] && [ "$nr" = 1 ]; then
+        echo "PASS  Recovery $pol: one deadlock, one victim, none left afterwards"; pass=$((pass + 1))
+    else
+        echo "FAIL  Recovery $pol: one deadlock, one victim, none left afterwards"
+        echo "      expected: 1 DEADLOCK and 1 RECOVER line"; echo "      got:      $nd and $nr"; fail=1
+    fi
+done
+
+# Textbook Sec. 8.6.2 table: most-held aborts P2 (pid 3, 3 A + 3 C = 6
+# instances), then P1, P3 and P4 get their requests and finish.
+check "Recovery Sec. 8.6.2 most-held: victim is P2 (pid 3)" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "victim=3"
+check "Recovery Sec. 8.6.2 most-held: 6 instances released" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "released=6"
+check "Recovery Sec. 8.6.2 most-held: the other four finish" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "finished=4/5"
+# least-cpu: P1..P4 have all used 6 CPU ticks, so the tie goes to the lower
+# pid, P1 (pid 2).
+check "Recovery Sec. 8.6.2 least-cpu: tie goes to P1 (pid 2)" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover least-cpu" "victim=2"
+check "Recovery Sec. 8.6.2 least-cpu: the other four finish" \
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover least-cpu" "finished=4/5"
+check "Recovery on the safe table: nobody aborted" \
+      "$BIN workloads/deadlock_8_6_2_safe.txt $DL862 --recover most-held" "aborted=0"
+
 for s in sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
