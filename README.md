@@ -42,9 +42,28 @@ FAIL once it is.
 | Checkpoint 2 | workload generator `tools/gen_workload.py` | done, tests pass |
 | Checkpoint 2 | experiment runner `tools/run_experiments.sh` | done |
 | Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
+| Final, Theme 8 | deadlock recovery `--recover least-cpu\|most-held` in `src/sync.c` | done, tests pass |
+| Final, Theme 8 | recovery experiment (detection interval, both policies) | to do |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
+
+## Deadlock recovery
+
+With `--recover least-cpu` or `--recover most-held` (and `--deadlock-every N`)
+each detection pass that finds a deadlock aborts one victim, recomputes the
+deadlocked set and repeats until none is left. least-cpu picks the process
+with the fewest CPU ticks used, most-held the one holding the most instances;
+ties go to the name chosen less often, then the lower pid. Each victim is
+printed as
+
+```
+RECOVER t=7 policy=least-cpu victim=2 (B) cpu_discarded=3 released=1
+```
+
+```
+./ossim workloads/deadlock_recovery.txt --sched rr --quantum 2 --deadlock-every 1 --no-paging --recover least-cpu
+```
 
 ## Workload generator
 
