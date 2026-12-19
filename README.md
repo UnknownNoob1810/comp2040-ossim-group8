@@ -45,6 +45,8 @@ FAIL once it is.
 | Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
 | Final, Theme 8 | deadlock recovery `--recover least-cpu\|most-held` in `src/sync.c` | done, tests pass |
 | Final, Theme 8 | recovery experiment `tools/run_experiments.sh recovery` | done, tests pass |
+| Final, Theme 4 | Stride scheduling (`--sched stride`, `tickets=<n>`) in `src/sched.c` | done, tests pass |
+| Final, Theme 4 | Stride share experiment `tools/run_experiments.sh stride` | done, tests pass |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
@@ -75,6 +77,21 @@ Check it on a fresh copy before submitting:
 ```
 mkdir /tmp/zipcheck && cd /tmp/zipcheck && unzip ~/path/to/Group08_CP2.zip
 cd ossim && make && make test
+```
+
+## Stride scheduling
+
+With `--sched stride` (reusing `--quantum`), each process accepts an optional
+`tickets=<n>` attribute (default `1`, max `1,000,000`) and receives a stride
+`STRIDE_SCALE / tickets` (`STRIDE_SCALE = 7,207,200,000`). At each quantum
+boundary the ready process with the smallest `pass` runs (ties to lowest PID),
+charging only CPU ticks actually consumed. A virtual-time floor tracks the
+lowest active `pass` and is retained while the CPU is idle; new arrivals start
+at the floor and waking processes resume at `max(saved_pass, floor)`.
+
+```
+./ossim workloads/stride_321.txt --sched stride --quantum 1 --no-paging --max-ticks 6 --gantt
+sh tools/run_experiments.sh stride
 ```
 
 ## Deadlock recovery
@@ -119,7 +136,7 @@ the seeds):
 
 ```
 make
-sh tools/run_experiments.sh all            # or: disk | sched | frames | recovery
+sh tools/run_experiments.sh all            # or: disk | sched | frames | stride | recovery
 SEEDS="1 2 3" sh tools/run_experiments.sh sched
 ```
 
@@ -128,6 +145,7 @@ SEEDS="1 2 3" sh tools/run_experiments.sh sched
 | `disk` | head movement and disk wait of the four disk schedulers | random vs localized requests |
 | `sched` | waiting and response time of the six CPU schedulers | I/O length (I/O intensity) |
 | `frames` | page-fault rate and CPU utilization, onset of thrashing | number of frames, FIFO/LRU/Clock |
+| `stride` | cumulative CPU share convergence on tickets 3:2:1 (Theme 4) | Stride vs MLFQ, quantum 1..10, cutoffs 5..300 |
 | `recovery` | recovery delay and CPU work discarded (Theme 8) | detection interval, victim policy |
 
 ## Extra disk tests
