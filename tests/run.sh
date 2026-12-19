@@ -255,6 +255,20 @@ if command -v python3 >/dev/null 2>&1; then
     fi
     rm -f "$TMP.a.txt" "$TMP.b.txt"
 
+    # The files in workloads/gen/ come out the same when made again with the
+    # command written in their second line.
+    for f in workloads/gen/*.txt; do
+        cmd=$(sed -n 's/^# Repeat with: //p' "$f")
+        if [ -n "$cmd" ] && $cmd 2>/dev/null | cmp -s - "$f"; then
+            echo "PASS  Generator: $f is made again exactly"; pass=$((pass + 1))
+        else
+            echo "FAIL  Generator: $f is not made again by: $cmd"; fail=1
+        fi
+        n=$(grep -c '^process' "$f")
+        check "Generator: $f finishes (rr, lru, scan, 16 frames)" \
+              "$BIN $f --sched rr --quantum 2 --replace lru --disk scan --frames 16" "finished=$n/$n"
+    done
+
     # Checkpoint 2 sheet, Sec. 3.3: files from many seeds all run to the end.
     # 100 seeds with the default options, each under three settings.
     seedfail=""
