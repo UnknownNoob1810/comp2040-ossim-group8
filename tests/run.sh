@@ -20,6 +20,15 @@ check() {   # check <description> <command> <expected-word>
     fi
 }
 
+check_fixed() {   # check_fixed <description> <command> <literal-substring>
+    out=$($2 2>&1) || true
+    if echo "$out" | grep -qF -- "$3"; then
+        echo "PASS  $1"; pass=$((pass + 1))
+    else
+        echo "FAIL  $1"; echo "      expected: $3"; echo "$out" | sed 's/^/      /'; fail=1
+    fi
+}
+
 # --- reference policies (must pass from day one) --------------------------
 check "FCFS textbook example: avg waiting 17.00" \
       "$BIN workloads/basic.txt --sched fcfs --no-paging" "avg_waiting=17.00"
@@ -151,7 +160,7 @@ for case in "least-cpu Y1,X2,Y3,X4 12" "most-held X1,X2,X3,X4 16"; do
 done
 check "Four cycles, detection only: only the 2 bg processes finish" "$CYC" "finished=2/10"
 
-for s in sjf srtf prio mlfq; do
+for s in fcfs sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
 done
@@ -324,6 +333,161 @@ if command -v python3 >/dev/null 2>&1; then
 else
     echo "SKIP  Generator checks (python3 not found)"; skip=$((skip + 1))
 fi
+
+# --- final phase: Theme 4, Stride Scheduling (--sched stride) ------------
+STRIDE_CMD="$BIN workloads/stride_321.txt --sched stride --quantum 1 --no-paging"
+check_fixed "Stride 3:2:1: first 6 ticks Gantt is A B C A B A" \
+      "$STRIDE_CMD --max-ticks 6 --gantt" \
+      "[0-0] P1 | [1-1] P2 | [2-2] P3 | [3-3] P1 | [4-4] P2 | [5-5] P1 |"
+check_fixed "Stride 3:2:1: tick 6 starts next cycle with A (tie -> lowest PID)" \
+      "$STRIDE_CMD --max-ticks 7 --gantt" \
+      "[0-0] P1 | [1-1] P2 | [2-2] P3 | [3-3] P1 | [4-4] P2 | [5-6] P1 |"
+
+TMPST=${TMPDIR:-/tmp}/ossim_stride_$$
+$STRIDE_CMD --max-ticks 6 --csv "$TMPST.csv" >/dev/null 2>&1 || true
+scpus=$(awk -F, 'NR > 1 { printf "%s=%s ", $2, $9 }' "$TMPST.csv" 2>/dev/null)
+if [ "$scpus" = "A=3 B=2 C=1 " ]; then
+    echo "PASS  Stride 3:2:1: CPU totals after 6 ticks are A=3 B=2 C=1"; pass=$((pass + 1))
+else
+    echo "FAIL  Stride 3:2:1: CPU totals after 6 ticks"
+    echo "      expected: A=3 B=2 C=1 "; echo "      got:      $scpus"; fail=1
+fi
+
+$STRIDE_CMD --max-ticks 12 --csv "$TMPST.csv" >/dev/null 2>&1 || true
+scpus=$(awk -F, 'NR > 1 { printf "%s=%s ", $2, $9 }' "$TMPST.csv" 2>/dev/null)
+if [ "$scpus" = "A=6 B=4 C=2 " ]; then
+    echo "PASS  Stride 3:2:1: CPU totals after 12 ticks are A=6 B=4 C=2"; pass=$((pass + 1))
+else
+    echo "FAIL  Stride 3:2:1: CPU totals after 12 ticks"
+    echo "      expected: A=6 B=4 C=2 "; echo "      got:      $scpus"; fail=1
+fi
+
+$BIN workloads/stride_321.txt --sched stride --quantum 4 --no-paging --max-ticks 24 --csv "$TMPST.csv" >/dev/null 2>&1 || true
+scpus=$(awk -F, 'NR > 1 { printf "%s=%s ", $2, $9 }' "$TMPST.csv" 2>/dev/null)
+if [ "$scpus" = "A=12 B=8 C=4 " ]; then
+    echo "PASS  Stride 3:2:1 (q=4): CPU totals after 24 ticks are A=12 B=8 C=4"; pass=$((pass + 1))
+else
+    echo "FAIL  Stride 3:2:1 (q=4): CPU totals after 24 ticks"
+    echo "      expected: A=12 B=8 C=4 "; echo "      got:      $scpus"; fail=1
+fi
+
+check "Stride: producer/consumer completes (default tickets=1)" \
+      "$BIN workloads/producer_consumer.txt --sched stride --quantum 2 --no-paging" "finished=2/2"
+check "Stride: arrivals completes (default tickets=1)" \
+      "$BIN workloads/arrivals.txt --sched stride --quantum 2 --no-paging" "finished=6/6"
+
+# Late arrival starts at the virtual-time floor (not 0), so B does not starve A.
+cat > "$TMPST.w.txt" <<'EOF'
+process A arrive=0 pages=1 tickets=1
+    cpu 10
+end
+process B arrive=2 pages=1 tickets=1
+    cpu 10
+end
+EOF
+check_fixed "Stride: late arrival starts at virtual-time floor" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --no-paging --max-ticks 6 --gantt" \
+      "[0-2] P1 | [3-3] P2 | [4-4] P1 | [5-5] P2 |"
+
+# Partial quantum charge before blocking: only consumed ticks are charged.
+cat > "$TMPST.w.txt" <<'EOF'
+process A arrive=0 pages=1 tickets=1
+    cpu 1
+    io 1
+    cpu 10
+end
+process B arrive=0 pages=1 tickets=1
+    cpu 10
+end
+EOF
+check_fixed "Stride: charges only consumed ticks on partial quantum before blocking" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 4 --no-paging --max-ticks 9 --gantt" \
+      "[0-0] P1 | [1-4] P2 | [5-8] P1 |"
+
+# Waking process with saved pass > floor keeps its saved pass.
+cat > "$TMPST.w.txt" <<'EOF'
+process A arrive=0 pages=1 tickets=1
+    cpu 1
+    io 2
+    cpu 10
+end
+process B arrive=0 pages=1 tickets=6
+    cpu 10
+end
+EOF
+check_fixed "Stride: waking process retains saved pass when above floor" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --no-paging --max-ticks 8 --gantt" \
+      "[0-0] P1 | [1-6] P2 | [7-7] P1 |"
+
+# Waking process with saved pass < floor clamps up to floor.
+cat > "$TMPST.w.txt" <<'EOF'
+process A arrive=0 pages=1 tickets=1
+    cpu 1
+    io 4
+    cpu 10
+end
+process B arrive=0 pages=1 tickets=1
+    cpu 10
+end
+EOF
+check_fixed "Stride: waking process clamps saved pass up to floor" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --no-paging --max-ticks 8 --gantt" \
+      "[0-0] P1 | [1-4] P2 | [5-5] P1 | [6-6] P2 | [7-7] P1 |"
+
+# Virtual-time floor is retained while the CPU is idle.
+cat > "$TMPST.w.txt" <<'EOF'
+process B arrive=0 pages=1 tickets=1
+    cpu 3
+    io 3
+    cpu 5
+end
+process C arrive=5 pages=1 tickets=1
+    cpu 5
+end
+EOF
+check_fixed "Stride: virtual-time floor retained across idle ticks" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --no-paging --max-ticks 8 --gantt" \
+      "[0-2] P1 | [3-4] idle | [5-5] P2 | [6-6] P1 | [7-7] P2 |"
+
+# Page-fault kernel tick must not charge the faulting process's pass.
+cat > "$TMPST.w.txt" <<'EOF'
+process B arrive=0 pages=1 tickets=1
+    cpu 4 refs=0
+end
+process A arrive=0 pages=2 tickets=1
+    cpu 4 refs=0,1,0,0
+end
+EOF
+check_fixed "Stride: page-fault kernel tick does not charge pass" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --frames 4 --seek-cost 0 --transfer-cost 1 --max-ticks 7 --gantt" \
+      "[0-0] K | [1-1] P1 | [2-2] K | [3-3] P1 | [4-4] P2 | [5-5] P1 | [6-6] K |"
+check "Stride: finishes cleanly with demand paging enabled" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --frames 1 --seek-cost 0 --transfer-cost 1" \
+      "finished=2/2"
+
+# Higher-PID runner yields on a pass tie to lower PID at quantum boundary.
+cat > "$TMPST.w.txt" <<'EOF'
+process A arrive=1 pages=1 tickets=1
+    cpu 5
+end
+process B arrive=0 pages=1 tickets=1
+    cpu 5
+end
+EOF
+check_fixed "Stride: running process yields on tie to lower PID at quantum boundary" \
+      "$BIN $TMPST.w.txt --sched stride --quantum 1 --no-paging --max-ticks 4 --gantt" \
+      "[0-0] P2 | [1-1] P1 | [2-2] P2 | [3-3] P1 |"
+
+# Parser rejects invalid tickets values.
+for bad in 0 -3 1000001 abc; do
+    printf "process A arrive=0 tickets=%s\n    cpu 1\nend\n" "$bad" > "$TMPST.w.txt"
+    if $BIN "$TMPST.w.txt" --sched stride --no-paging >/dev/null 2>&1; then
+        echo "FAIL  Stride: rejected tickets=$bad"; fail=1
+    else
+        echo "PASS  Stride: rejected tickets=$bad"; pass=$((pass + 1))
+    fi
+done
+rm -f "$TMPST.csv" "$TMPST.w.txt"
 
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
