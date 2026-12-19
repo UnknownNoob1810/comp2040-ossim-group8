@@ -10,6 +10,7 @@
 #define OSSIM_SIM_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -21,6 +22,7 @@
 #define MAX_RES        32
 #define MAX_FRAMES     4096
 #define MAX_PAGES      1024    /* virtual pages per process */
+#define MAX_TICKETS    1000000 /* maximum tickets for stride scheduling */
 #define MAX_DISK_REQ   1024    /* requests waiting for the disk */
 #define MAX_EVENTS     8192
 #define MAX_TICKS_DEF  100000  /* default --max-ticks, stops runs that never end */
@@ -29,8 +31,8 @@ typedef long tick_t;
 
 typedef struct config {
     const char *workload_path;
-    const char *sched_name;      /* fcfs, rr, sjf, srtf, prio, mlfq */
-    int         quantum;         /* RR quantum, and the base quantum of MLFQ */
+    const char *sched_name;      /* fcfs, rr, sjf, srtf, prio, mlfq, stride */
+    int         quantum;         /* RR / Stride quantum, and base quantum of MLFQ */
     int         frames;
     const char *replace_name;    /* fifo, lru, clock */
     const char *disk_name;       /* fcfs, sstf, scan, clook */
