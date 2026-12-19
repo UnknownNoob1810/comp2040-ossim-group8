@@ -417,8 +417,101 @@ static scheduler_t sched_mlfq = {
     mlfq_ready_count
 };
 
+/* STRIDE (Theme 4: Proportional-Share Scheduling)
+ * Each process gets a stride inversely proportional to its tickets and is
+ * charged `stride` on every CPU tick it actually consumes (including partial
+ * quanta before blocking, excluding page-fault kernel ticks). At each quantum
+ * boundary, the runnable process with the smallest `pass` runs, breaking ties
+ * by lowest PID.
+ *
+ * STRIDE_SCALE = lcm(1..16) * 10000 = 7,207,200,000: divisible by 1..16 and
+ * 10000 (exact for the 3:2:1 reference test), stays strictly positive for all
+ * tickets in 1..MAX_TICKETS (min stride 7207), and cannot overflow uint64_t
+ * within INT_MAX ticks (2.15e9 * 7.21e9 < 1.84e19). */
+#define STRIDE_SCALE UINT64_C(7207200000)
+
+static queue_t stride_q;
+
+static bool stride_before(const pcb_t *a, const pcb_t *b)
+{
+    if (a->pass != b->pass) return a->pass < b->pass;
+    return a->pid < b->pid;
+}
+
+static pcb_t *stride_peek_min(void)
+{
+    if (q_empty(&stride_q)) return NULL;
+    pcb_t *best = q_at(&stride_q, 0);
+    for (int i = 1; i < q_size(&stride_q); i++) {
+        pcb_t *p = q_at(&stride_q, i);
+        if (stride_before(p, best)) best = p;
+    }
+    return best;
+}
+
+static void stride_init(void)
+{
+    q_init(&stride_q);
+    for (int i = 0; i < nprocs; i++) {
+        int t = procs[i].tickets > 0 ? procs[i].tickets : 1;
+        procs[i].stride = STRIDE_SCALE / (uint64_t)t;
+        procs[i].pass = 0;
+    }
+}
+
+static void stride_enqueue(pcb_t *p)
+{
+    p->quantum_used = 0;
+    q_push(&stride_q, p);
+}
+
+static bool stride_should_preempt(pcb_t *r)
+{
+    if (r->quantum_used < cfg.quantum) return false;
+    pcb_t *best = stride_peek_min();
+    if (best && stride_before(best, r)) return true;
+    r->quantum_used = 0;
+    return false;
+}
+
+static pcb_t *stride_pick(void)
+{
+    pcb_t *best = stride_peek_min();
+    if (!best) return NULL;
+    q_remove(&stride_q, best);
+    return best;
+}
+
+static void stride_on_dispatch(pcb_t *p)
+{
+    p->quantum_used = 0;
+}
+
+static void stride_on_tick(pcb_t *r)
+{
+    r->quantum_used++;
+    r->pass += r->stride;
+}
+
+static int stride_ready_count(void)
+{
+    return q_size(&stride_q);
+}
+
+static scheduler_t sched_stride = {
+    "stride",
+    stride_init,
+    stride_enqueue,
+    stride_should_preempt,
+    stride_pick,
+    stride_on_dispatch,
+    stride_on_tick,
+    stride_ready_count
+};
+
 static scheduler_t *all[] = {
-    &sched_fcfs, &sched_rr, &sched_sjf, &sched_srtf, &sched_prio, &sched_mlfq
+    &sched_fcfs, &sched_rr, &sched_sjf, &sched_srtf, &sched_prio, &sched_mlfq,
+    &sched_stride
 };
 
 void sched_select(const char *name)
@@ -430,5 +523,5 @@ void sched_select(const char *name)
             return;
         }
     }
-    die("unknown scheduler '%s' (fcfs, rr, sjf, srtf, prio, mlfq)", name);
+    die("unknown scheduler '%s' (fcfs, rr, sjf, srtf, prio, mlfq, stride)", name);
 }
