@@ -2,7 +2,7 @@
 # run_experiments.sh: run the core experiments for the report and write CSV.
 #
 #   make
-#   sh tools/run_experiments.sh [disk|sched|frames|all] [outdir]
+#   sh tools/run_experiments.sh [disk|sched|frames|recovery|all] [outdir]
 #
 # Each experiment generates workloads with gen/gen_workload.py for every
 # seed in $SEEDS, runs ossim on them, and writes two files to outdir
@@ -18,6 +18,9 @@
 #           longer (I/O intensity).
 #   frames  Page-fault rate and CPU utilization as the number of frames
 #           shrinks, for FIFO, LRU and Clock (onset of thrashing).
+#   recovery  (Theme 8) Recovery delay and CPU work discarded for the two
+#           victim policies at detection intervals 1, 5, 10 and 20, with a
+#           detection-only control. One fixed workload, no seeds.
 #
 # Everything is fixed by the seeds, so a run can be repeated exactly.
 # Settings can be changed from the environment, e.g.
@@ -151,10 +154,52 @@ exp_frames() {
     echo "frames: $raw, $OUT/frames_mean.csv"
 }
 
+# --- recovery: detection interval and victim policy (Theme 8) ------------
+# A fixed workload, workloads/deadlock_cycles.txt: four independent
+# two-process cycles that close at different ticks, and two processes that
+# never deadlock. The run is deterministic, so there are no seeds. For every
+# policy (none = detection only, the control) and detection interval, one row:
+#   recoveries        RECOVER lines (victims aborted)
+#   delay_median/max  ticks from the close of a cycle to its recovery
+#   cpu_discarded     CPU ticks the victims had used, summed
+#   unresolved        cycles still deadlocked at --max-ticks (every cycle has
+#                     two processes, so this is the unfinished, not aborted,
+#                     processes divided by 2)
+exp_recovery() {
+    W=workloads/deadlock_cycles.txt
+    raw="$OUT/recovery.csv"
+    echo "policy,interval,recoveries,delay_median,delay_max,cpu_discarded,aborted,finished,procs,unresolved,avg_turnaround,ticks" > "$raw"
+    for policy in none least-cpu most-held; do
+        for n in 1 5 10 20; do
+            rec=""; [ "$policy" = none ] || rec="--recover $policy"
+            out=$("$BIN" "$W" --sched rr --quantum 2 --no-paging --deadlock-every "$n" \
+                  --max-ticks 400 $rec 2>&1)
+            delays=$(echo "$out" | sed -n 's/^RECOVER .* delay=\([0-9]*\).*/\1/p' | sort -n)
+            stats=$(echo "$delays" | awk 'NF { d[++k] = $1 }
+                END {
+                    if (k == 0) { print "0,NA,NA"; exit }
+                    med = (k % 2) ? d[(k + 1) / 2] : (d[k / 2] + d[k / 2 + 1]) / 2
+                    print k "," med "," d[k]
+                }')
+            cpu=$(echo "$out" | sed -n 's/^RECOVER .* cpu_discarded=\([0-9]*\).*/\1/p' |
+                  awk '{ s += $1 } END { print s + 0 }')
+            sum=$(echo "$out" | awk '/^summary/ { s = 1; next }
+                s { for (i = 1; i <= NF; i++) { split($i, kv, "="); m[kv[1]] = kv[2] } }
+                END { split(m["finished"], f, "/")
+                      un = (f[2] - f[1] - m["aborted"]) / 2
+                      at = ("avg_turnaround" in m) ? m["avg_turnaround"] : "NA"
+                      print m["aborted"] "," f[1] "," f[2] "," un "," at "," m["ticks"] }')
+            echo "$policy,$n,$stats,$cpu,$sum" >> "$raw"
+        done
+    done
+    echo "recovery: $raw"
+}
+
 case "$WHICH" in
     disk)   exp_disk ;;
     sched)  exp_sched ;;
     frames) exp_frames ;;
-    all)    exp_disk; exp_sched; exp_frames ;;
-    *)      echo "usage: sh tools/run_experiments.sh [disk|sched|frames|all] [outdir]" >&2; exit 2 ;;
+    recovery) exp_recovery ;;
+    all)    exp_disk; exp_sched; exp_frames; exp_recovery ;;
+    *)      echo "usage: sh tools/run_experiments.sh [disk|sched|frames|recovery|all] [outdir]" >&2; exit 2 ;;
 esac

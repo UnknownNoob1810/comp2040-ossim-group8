@@ -85,7 +85,7 @@ Add an optional `--recover least-cpu|most-held` used with a positive `--deadlock
 
 Use `kernel_abort()` to terminate one victim and release its allocations. Recompute the deadlocked set after the releases and wakeups before choosing another victim. A terminated PID is ineligible thereafter. For equal policy scores, prefer the workload name with fewer previous victim selections in this run, then the lower PID. This also avoids repeatedly penalizing the same named job on ties if it appears in several episodes. Trace the detection tick, victim, policy, released instances and discarded CPU ticks.
 
-Status: implemented in `src/sync.c`. All hand-computed cases below pass in `make test`, including the least-cpu tie on the Sec. 8.6.2 table (P1..P4 have each used 6 CPU ticks, so P1, the lowest pid, is aborted). The experiment is still to do.
+Status: implemented in `src/sync.c`. All hand-computed cases below pass in `make test`, including the least-cpu tie on the Sec. 8.6.2 table (P1..P4 have each used 6 CPU ticks, so P1, the lowest pid, is aborted). The experiment is done; its results are at the end of this section.
 
 ### Hand-computed tests
 
@@ -115,3 +115,23 @@ Check that exactly one process is aborted, that the survivor finishes, and that 
 How does detection frequency affect recovery delay, and which policy discards less CPU work? Use fixed workloads with several independent two-process cycles. Vary which holder has consumed more CPU before blocking. Hold workload, RR scheduler, quantum 2 and disabled paging constant. Run both policies with detection intervals of 1, 5, 10 and 20 ticks. Include a detection-only control with a fixed tick limit.
 
 For each cycle, record when the last request closes the cycle and when recovery breaks it. Report median and maximum delay in ticks, total victim CPU ticks discarded, number aborted and number successfully completed. Mark unresolved cycles at the cutoff. For the demo, replay the two-process test under both policies and show the release that lets the survivor proceed.
+
+### Experiment results
+
+`sh tools/run_experiments.sh recovery` on `workloads/deadlock_cycles.txt`: four independent two-process cycles (arrivals 0, 15, 30, 45; in cycles 1 and 3 the holder of R has used more CPU, in cycles 2 and 4 the holder of S has), plus two processes that never deadlock. RR, quantum 2, no paging, `--max-ticks 400`. Delay is the tick of the abort minus the tick the cycle closed (the `delay` field of each RECOVER line).
+
+Hand-computed checks (in `make test`): least-cpu aborts Y1, X2, Y3, X4 and discards 3+3+3+3 = 12 CPU ticks; most-held aborts X1..X4 and discards 5+3+5+3 = 16. On the two-process cycle, which closes at t=7, detection every 1, 5 and 20 ticks gives delays 0, 3 and 13.
+
+| Policy | Interval | Median delay | Max delay | CPU discarded | Aborted | Finished | Unresolved cycles |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| detection only | 1, 5, 10, 20 | - | - | 0 | 0 | 2/10 | 4 |
+| least-cpu | 1 | 0 | 0 | 12 | 4 | 6/10 | 0 |
+| least-cpu | 5 | 2.5 | 4 | 12 | 4 | 6/10 | 0 |
+| least-cpu | 10 | 4.5 | 9 | 12 | 4 | 6/10 | 0 |
+| least-cpu | 20 | 9.5 | 12 | 12 | 4 | 6/10 | 0 |
+| most-held | 1 | 0 | 0 | 16 | 4 | 6/10 | 0 |
+| most-held | 5 | 2.5 | 4 | 16 | 4 | 6/10 | 0 |
+| most-held | 10 | 4.5 | 9 | 16 | 4 | 6/10 | 0 |
+| most-held | 20 | 9.5 | 12 | 16 | 4 | 6/10 | 0 |
+
+The delay depends only on the detection interval: a cycle waits until the next check, so the delay is below the interval and grows with it. The policy decides only the victim. least-cpu discards 4 fewer CPU ticks (12 against 16) because in cycles 1 and 3 it aborts the process that has done less work, while most-held always aborts the holder of R. Without recovery all four cycles stay deadlocked until `--max-ticks`.

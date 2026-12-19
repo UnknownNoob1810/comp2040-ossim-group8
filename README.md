@@ -44,7 +44,7 @@ FAIL once it is.
 | Checkpoint 2 | sample generated workloads in `workloads/gen/`, 100-seed check | done, tests pass |
 | Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
 | Final, Theme 8 | deadlock recovery `--recover least-cpu\|most-held` in `src/sync.c` | done, tests pass |
-| Final, Theme 8 | recovery experiment (detection interval, both policies) | to do |
+| Final, Theme 8 | recovery experiment `tools/run_experiments.sh recovery` | done, tests pass |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
@@ -87,8 +87,15 @@ ties go to the name chosen less often, then the lower pid. Each victim is
 printed as
 
 ```
-RECOVER t=7 policy=least-cpu victim=2 (B) cpu_discarded=3 released=1
+RECOVER t=10 policy=least-cpu victim=2 (B) cpu_discarded=3 released=1 cycle_closed=7 delay=3
 ```
+
+`cycle_closed` is the tick at which the last process of the victim's cycle
+blocked, and `delay` is how long the deadlock lasted before it was broken.
+`sh tools/run_experiments.sh recovery` runs both policies and a
+detection-only control at detection intervals 1, 5, 10 and 20 on
+`workloads/deadlock_cycles.txt` (four independent cycles) and writes
+`results/recovery.csv`.
 
 ```
 ./ossim workloads/deadlock_recovery.txt --sched rr --quantum 2 --deadlock-every 1 --no-paging --recover least-cpu
@@ -112,7 +119,7 @@ the seeds):
 
 ```
 make
-sh tools/run_experiments.sh all            # or: disk | sched | frames
+sh tools/run_experiments.sh all            # or: disk | sched | frames | recovery
 SEEDS="1 2 3" sh tools/run_experiments.sh sched
 ```
 
@@ -121,6 +128,7 @@ SEEDS="1 2 3" sh tools/run_experiments.sh sched
 | `disk` | head movement and disk wait of the four disk schedulers | random vs localized requests |
 | `sched` | waiting and response time of the six CPU schedulers | I/O length (I/O intensity) |
 | `frames` | page-fault rate and CPU utilization, onset of thrashing | number of frames, FIFO/LRU/Clock |
+| `recovery` | recovery delay and CPU work discarded (Theme 8) | detection interval, victim policy |
 
 ## Extra disk tests
 
