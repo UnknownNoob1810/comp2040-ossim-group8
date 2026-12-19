@@ -39,7 +39,7 @@ FAIL once it is.
 | Checkpoint 1 | `deadlock_check()` in `src/sync.c` (Sec. 8.6.2 detection algorithm) | done, tests pass |
 | Checkpoint 2 | LRU and Clock in `src/mem.c` | done, tests pass |
 | Checkpoint 2 | SSTF, SCAN, C-LOOK in `src/disk.c` | done, tests pass |
-| Checkpoint 2 | workload generator `tools/gen_workload.py` | done, tests pass |
+| Checkpoint 2 | workload generator `gen/gen_workload.py` | done, tests pass |
 | Checkpoint 2 | experiment runner `tools/run_experiments.sh` | done |
 | Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
 | Final, Theme 8 | deadlock recovery `--recover least-cpu\|most-held` in `src/sync.c` | done, tests pass |
@@ -67,12 +67,12 @@ RECOVER t=7 policy=least-cpu victim=2 (B) cpu_discarded=3 released=1
 
 ## Workload generator
 
-`tools/gen_workload.py` (Python 3, standard library only) writes a random
+`gen/gen_workload.py` (Python 3, standard library only) writes a random
 workload to stdout. The same arguments and seed always give the same file.
 
 ```
-python3 tools/gen_workload.py --seed 1 --procs 10 > workloads/gen_s1.txt
-python3 tools/gen_workload.py --help
+python3 gen/gen_workload.py --seed 1 --procs 10 > workloads/gen/gen_s1.txt
+python3 gen/gen_workload.py --help
 ```
 
 ## Experiments

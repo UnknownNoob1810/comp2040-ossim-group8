@@ -237,7 +237,7 @@ check "SSTF starvation: SCAN serves it within one sweep, done at t=20" \
 # Workload generator: the same seed gives the same file, and a generated
 # workload runs to the end under every policy. Needs python3.
 if command -v python3 >/dev/null 2>&1; then
-    GEN="python3 tools/gen_workload.py"
+    GEN="python3 gen/gen_workload.py"
     TMP=${TMPDIR:-/tmp}/ossim_gen_$$
     if $GEN --seed 7 --procs 8 > "$TMP.a.txt" &&
        $GEN --seed 7 --procs 8 > "$TMP.b.txt"; then

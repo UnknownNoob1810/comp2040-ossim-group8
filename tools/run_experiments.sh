@@ -4,7 +4,7 @@
 #   make
 #   sh tools/run_experiments.sh [disk|sched|frames|all] [outdir]
 #
-# Each experiment generates workloads with tools/gen_workload.py for every
+# Each experiment generates workloads with gen/gen_workload.py for every
 # seed in $SEEDS, runs ossim on them, and writes two files to outdir
 # (default results/, CSV files are not committed):
 #   <exp>.csv        one row per run: parameters, seed, metrics
@@ -25,7 +25,7 @@
 set -eu
 
 BIN=${BIN:-./ossim}
-GEN=${GEN:-"python3 tools/gen_workload.py"}
+GEN=${GEN:-"python3 gen/gen_workload.py"}
 SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
 WHICH=${1:-all}
 OUT=${2:-results}
