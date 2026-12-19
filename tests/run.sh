@@ -254,6 +254,29 @@ if command -v python3 >/dev/null 2>&1; then
         echo "FAIL  Generator: workload generation failed"; fail=1
     fi
     rm -f "$TMP.a.txt" "$TMP.b.txt"
+
+    # Checkpoint 2 sheet, Sec. 3.3: files from many seeds all run to the end.
+    # 100 seeds with the default options, each under three settings.
+    seedfail=""
+    for seed in $(seq 1 100); do
+        if ! $GEN --seed "$seed" > "$TMP.s.txt"; then
+            seedfail="$seedfail $seed(gen)"; continue
+        fi
+        n=$(grep -c '^process' "$TMP.s.txt")
+        for opts in "" \
+                    "--sched rr --quantum 2 --replace lru --disk scan --frames 16" \
+                    "--sched mlfq --quantum 2 --replace clock --disk clook --frames 8"; do
+            $BIN "$TMP.s.txt" $opts 2>&1 | grep -qw "finished=$n/$n" ||
+                seedfail="$seedfail $seed"
+        done
+    done
+    rm -f "$TMP.s.txt"
+    if [ -z "$seedfail" ]; then
+        echo "PASS  Generator: seeds 1..100, every process finishes under 3 settings"; pass=$((pass + 1))
+    else
+        echo "FAIL  Generator: seeds 1..100, every process finishes under 3 settings"
+        echo "      failed seeds:$seedfail"; fail=1
+    fi
 else
     echo "SKIP  Generator checks (python3 not found)"; skip=$((skip + 1))
 fi
