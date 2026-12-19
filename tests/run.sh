@@ -121,6 +121,36 @@ check "Recovery Sec. 8.6.2 least-cpu: the other four finish" \
 check "Recovery on the safe table: nobody aborted" \
       "$BIN workloads/deadlock_8_6_2_safe.txt $DL862 --recover most-held" "aborted=0"
 
+# Recovery delay on the two-process cycle. The cycle closes at t=7 (A asks
+# for S, B already waits for R). Detection runs at the end of every tick
+# t > 0 with t % N == 0, so the first check at or after t=7 is at
+#   N=1: t=7 (delay 0)   N=5: t=10 (delay 3)   N=20: t=20 (delay 13)
+DLRECT="$BIN workloads/deadlock_recovery.txt --sched rr --quantum 2 --max-ticks 60 --no-paging --recover least-cpu"
+check "Recovery delay: the cycle closes at t=7" "$DLRECT --deadlock-every 1" "cycle_closed=7"
+check "Recovery delay: every 1 tick -> delay 0" "$DLRECT --deadlock-every 1" "delay=0"
+check "Recovery delay: every 5 ticks -> recovery at t=10, delay 3" "$DLRECT --deadlock-every 5" "delay=3"
+check "Recovery delay: every 20 ticks -> recovery at t=20, delay 13" "$DLRECT --deadlock-every 20" "delay=13"
+
+# Four independent cycles (hand computation at the top of the file):
+#   least-cpu aborts Y1 X2 Y3 X4, 3+3+3+3 = 12 CPU ticks discarded
+#   most-held aborts X1 X2 X3 X4, 5+3+5+3 = 16 CPU ticks discarded
+# and in both cases the other 6 processes finish.
+CYC="$BIN workloads/deadlock_cycles.txt --sched rr --quantum 2 --no-paging --max-ticks 400 --deadlock-every 5"
+for case in "least-cpu Y1,X2,Y3,X4 12" "most-held X1,X2,X3,X4 16"; do
+    set -- $case
+    out=$($CYC --recover "$1" 2>&1) || true
+    victims=$(echo "$out" | sed -n 's/^RECOVER .*victim=[0-9]* (\([^)]*\)).*/\1/p' | paste -sd, -)
+    total=$(echo "$out" | sed -n 's/^RECOVER .* cpu_discarded=\([0-9]*\).*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+    if [ "$victims" = "$2" ] && [ "$total" = "$3" ]; then
+        echo "PASS  Four cycles, $1: victims $2, $3 CPU ticks discarded"; pass=$((pass + 1))
+    else
+        echo "FAIL  Four cycles, $1: victims and CPU ticks discarded"
+        echo "      expected: $2 and $3"; echo "      got:      $victims and $total"; fail=1
+    fi
+    check "Four cycles, $1: the other 6 processes finish" "$CYC --recover $1" "finished=6/10"
+done
+check "Four cycles, detection only: only the 2 bg processes finish" "$CYC" "finished=2/10"
+
 for s in sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"

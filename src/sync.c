@@ -10,6 +10,10 @@ int        nsems = 0;
 resource_t resources[MAX_RES];
 int        nres = 0;
 
+/* Tick at which each process last blocked on a resource. For a deadlock, the
+ * latest of these among the processes of one cycle is when the cycle closed. */
+static tick_t res_blocked_at[MAX_PROCS + 1];
+
 ksem_t *sem_find(const char *name)
 {
     for (int i = 0; i < nsems; i++) if (strcmp(sems[i].name, name) == 0) return &sems[i];
@@ -82,6 +86,7 @@ bool res_acquire(pcb_t *p, resource_t *r, int n)
         return true;
     }
     r->requested[p->pid] = n;
+    res_blocked_at[p->pid] = now;
     q_push(&r->waiters, p);
     proc_set_state(p, P_WAITING, W_RES);
     trace("P%d acquire(%s,%d) blocks (available %d)", p->pid, r->name, n, r->available);
@@ -127,6 +132,11 @@ void res_release(pcb_t *p, resource_t *r, int n)
  * can. The set is then computed again, and another victim is chosen until
  * no deadlock is left. Every victim is printed as
  *     RECOVER t=<now> policy=<name> victim=<pid> (<name>) cpu_discarded=<n> released=<n>
+ *             cycle_closed=<t> delay=<now - t>
+ * on one line. The cycle of the victim is the part of the deadlocked set that
+ * is connected to it by "waits for a resource the other holds"; cycle_closed
+ * is the latest tick at which one of its processes blocked, so delay is how
+ * long the deadlock lasted before recovery broke it.
  */
 
 /* Fill deadlocked[pid] with the result of the detection algorithm.
@@ -271,6 +281,54 @@ static void count_victim(const char *name)
     }
 }
 
+/* True if p waits for a resource that q holds. */
+static bool waits_for(int p, int q)
+{
+    for (int j = 0; j < nres; j++) {
+        if (resources[j].requested[p] > 0 && resources[j].allocated[q] > 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* The tick at which the cycle of v closed: the latest block among the
+ * deadlocked processes connected to v by waits_for, in either direction. */
+static tick_t cycle_closed_at(const bool deadlocked[], int v)
+{
+    bool in_cycle[MAX_PROCS + 1] = {false};
+    int  stack[MAX_PROCS + 1];
+    int  top = 0;
+    tick_t closed = res_blocked_at[v];
+
+    in_cycle[v] = true;
+    stack[top++] = v;
+
+    while (top > 0) {
+        int p = stack[--top];
+
+        for (int i = 0; i < nprocs; i++) {
+            int q = procs[i].pid;
+
+            if (!deadlocked[q] || in_cycle[q]) {
+                continue;
+            }
+
+            if (waits_for(p, q) || waits_for(q, p)) {
+                in_cycle[q] = true;
+                stack[top++] = q;
+
+                if (res_blocked_at[q] > closed) {
+                    closed = res_blocked_at[q];
+                }
+            }
+        }
+    }
+
+    return closed;
+}
+
 /*
  * Choose the victim among the deadlocked processes.
  *   least-cpu: the fewest CPU ticks used so far (least work discarded)
@@ -348,9 +406,12 @@ void deadlock_check(void)
         pcb_t *v = choose_victim(deadlocked);
         long discarded = v->cpu_time;
         int released = held_instances(v->pid);
+        tick_t closed = cycle_closed_at(deadlocked, v->pid);
 
-        printf("RECOVER t=%ld policy=%s victim=%d (%s) cpu_discarded=%ld released=%d\n",
-               now, cfg.recover_name, v->pid, v->name, discarded, released);
+        printf("RECOVER t=%ld policy=%s victim=%d (%s) cpu_discarded=%ld released=%d "
+               "cycle_closed=%ld delay=%ld\n",
+               now, cfg.recover_name, v->pid, v->name, discarded, released,
+               closed, now - closed);
         count_victim(v->name);
         kernel_abort(v);   /* releases its allocations and wakes waiters */
 
