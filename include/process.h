@@ -48,6 +48,7 @@ typedef struct pcb {
     tick_t   arrival;
     int      priority;        /* smaller number = higher priority */
     int      pages;           /* number of virtual pages */
+    int      tickets;         /* stride scheduling weight (default 1) */
 
     op_t     ops[MAX_OPS];
     int      nops;
@@ -60,6 +61,8 @@ typedef struct pcb {
     int      quantum_used;    /* ticks run since the last dispatch (RR) */
     int      level;           /* MLFQ level */
     tick_t   ready_since;     /* when it last became READY */
+    uint64_t stride;          /* pass increment per CPU tick (stride) */
+    uint64_t pass;            /* virtual service counter (stride) */
 
     /* Memory */
     pte_t    page_table[MAX_PAGES];

@@ -1,0 +1,34 @@
+# Theme 4 (Stride Scheduling) reference workload, see DESIGN.md.
+# Three CPU-only processes arrive at tick 0 with tickets in ratio 3 : 2 : 1.
+# Target CPU shares: A = 3/6 (50.00%), B = 2/6 (33.33%), C = 1/6 (16.67%).
+#
+# Hand computation with --sched stride --quantum 1 --no-paging
+# (normalized pass scale 6 -> strides A = 2, B = 3, C = 6; ties -> lowest PID):
+#
+#   tick   selected   pass after tick (A, B, C)
+#      0   A (P1)     2, 0, 0
+#      1   B (P2)     2, 3, 0
+#      2   C (P3)     2, 3, 6
+#      3   A (P1)     4, 3, 6
+#      4   B (P2)     4, 6, 6
+#      5   A (P1)     6, 6, 6
+#
+# First 6 ticks: Gantt order A B C A B A (P1 P2 P3 P1 P2 P1), CPU totals 3, 2, 1.
+# At tick 6 all passes tie at 6, so A (lowest PID) starts the next cycle.
+#
+#   ./ossim workloads/stride_321.txt --sched stride --quantum 1 --no-paging --max-ticks 6 --gantt
+#
+# Bursts are 1,000 ticks each so the same file also runs the DESIGN.md
+# convergence experiment at cutoffs 5, 10, 30, 100 and 300 ticks against MLFQ.
+
+process A arrive=0 pages=1 tickets=3
+    cpu 1000
+end
+
+process B arrive=0 pages=1 tickets=2
+    cpu 1000
+end
+
+process C arrive=0 pages=1 tickets=1
+    cpu 1000
+end

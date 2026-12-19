@@ -58,6 +58,8 @@ Add `--sched stride` to the scheduler registry in `src/sched.c`. Extend the work
 
 At each quantum boundary, dispatch the ready process with the smallest virtual service counter (`pass`), breaking ties by lowest PID. Charge the running process for each CPU tick it actually consumes, including a partial quantum before blocking. Its charge per tick is inversely proportional to its tickets. Use a wide fixed-point counter, with a scale divisible by 1, 2 and 3 for the reference test, and bound ticket values so each charge is positive. Simultaneous initial arrivals start at zero. Maintain a virtual-time floor at the lowest active pass, retaining it while the CPU is idle. New arrivals start at that floor and waking processes resume at the greater of their saved pass and the floor.
 
+Status: implemented in `src/sched.c`, `src/workload.c` and `include/process.h` with `STRIDE_SCALE = 7,207,200,000` (`lcm(1..16) * 10000`) and `MAX_TICKETS = 1,000,000`. All 19 Stride checks pass in `make test`, including the 3:2:1 Gantt trace (`A B C A B A`), late arrivals, partial quanta, wakeups above/below the floor, idle floor retention and page-fault non-charging. The experiment is done; its results are below.
+
 ### Hand-computed test
 
 A, B and C arrive at tick 0 in PID order with 3, 2 and 1 tickets. Give each a CPU burst longer than six ticks. Disable paging and use a one-tick quantum. In normalized units with scale 6, each dispatch adds 2, 3 or 6 respectively.
@@ -76,6 +78,20 @@ Assert the Gantt order `A B C A B A` and CPU service totals `3, 2, 1`. At the ne
 ### Experiment
 
 How quickly does each process's cumulative CPU share approach its ticket share? Run the same three CPU-only processes under Stride and MLFQ, with paging off, base quantum 1 and bursts of 1,000 ticks each. Stop separate runs at 5, 10, 30, 100 and 300 elapsed ticks so all three processes remain runnable. From the per-process CSV, divide each process's `cpu_time` by total CPU service. Plot each share against its target (1/2, 1/3 or 1/6) and report the largest absolute error in percentage points at each cutoff. Use the six-tick trace to explain the short-run deviations in the demo.
+
+### Experiment results
+
+`sh tools/run_experiments.sh stride` on `workloads/stride_321.txt` (A=3, B=2, C=1 tickets; target shares 50.00%, 33.33%, 16.67%; `--no-paging`, base quantum 1):
+
+| Cutoff | Stride CPU (A, B, C) | Stride shares (%) | Stride max err (pp) | MLFQ CPU (A, B, C) | MLFQ max err (pp) |
+|---:|---|---|---:|---|---:|
+| 5 | 2, 2, 1 | 40.0 / 40.0 / 20.0 | 10.00 | 3, 1, 1 | 13.33 |
+| 10 | 5, 3, 2 | 50.0 / 30.0 / 20.0 | 3.33 | 4, 3, 3 | 13.33 |
+| 30 | 15, 10, 5 | 50.0 / 33.3 / 16.7 | 0.00 | 10, 10, 10 | 16.67 |
+| 100 | 50, 33, 17 | 50.0 / 33.0 / 17.0 | 0.33 | 34, 33, 33 | 16.33 |
+| 300 | 150, 100, 50 | 50.0 / 33.3 / 16.7 | 0.00 | 100, 100, 100 | 16.67 |
+
+Stride hits 0.00 pp error at every multiple of the 6-tick cycle (30 and 300 ticks) and stays within 0.33 pp at tick 100 (bounded by integer tick rounding). MLFQ ignores tickets and converges toward equal 1/3 shares, leaving a 16.67 pp error. Sweeping quantum `q` across 1, 2, 4 and 10 stretches the period to `6q` ticks, increasing short-run quantization error (up to 50.00 pp at tick 10 for `q=10`), while still reaching 0.00 pp (`q=1, 2, 10`) or 0.67 pp (`q=4`) by tick 300 (`results/stride_quantum.csv`).
 
 ## Theme 8 — Deadlock Recovery
 

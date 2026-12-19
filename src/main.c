@@ -20,8 +20,8 @@
 static void usage(void)
 {
     printf("usage: ossim <workload> [options]\n"
-           "  --sched NAME        fcfs | rr | sjf | srtf | prio | mlfq      (default fcfs)\n"
-           "  --quantum N         RR / MLFQ time quantum in ticks          (default 4)\n"
+           "  --sched NAME        fcfs|rr|sjf|srtf|prio|mlfq|stride        (default fcfs)\n"
+           "  --quantum N         RR / MLFQ / Stride quantum in ticks      (default 4)\n"
            "  --frames N          physical frames                          (default 64)\n"
            "  --replace NAME      fifo | lru | clock                        (default fifo)\n"
            "  --disk NAME         fcfs | sstf | scan | clook                (default fcfs)\n"

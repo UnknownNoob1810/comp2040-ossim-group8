@@ -2,7 +2,7 @@
 # run_experiments.sh: run the core experiments for the report and write CSV.
 #
 #   make
-#   sh tools/run_experiments.sh [disk|sched|frames|recovery|all] [outdir]
+#   sh tools/run_experiments.sh [disk|sched|frames|stride|recovery|all] [outdir]
 #
 # Each experiment generates workloads with gen/gen_workload.py for every
 # seed in $SEEDS, runs ossim on them, and writes two files to outdir
@@ -18,6 +18,8 @@
 #           longer (I/O intensity).
 #   frames  Page-fault rate and CPU utilization as the number of frames
 #           shrinks, for FIFO, LRU and Clock (onset of thrashing).
+#   stride  (Theme 4) Cumulative CPU shares of Stride vs MLFQ on tickets
+#           3:2:1 at cutoffs 5..300 ticks, plus Stride quantum sensitivity.
 #   recovery  (Theme 8) Recovery delay and CPU work discarded for the two
 #           victim policies at detection intervals 1, 5, 10 and 20, with a
 #           detection-only control. One fixed workload, no seeds.
@@ -195,11 +197,54 @@ exp_recovery() {
     echo "recovery: $raw"
 }
 
+# --- stride: Theme 4, Stride vs MLFQ on 3:2:1 ticket share -----------------
+exp_stride_row() {
+    label="$1"; s="$2"; q="$3"; cutoff="$4"; outcsv="$5"
+    pcsv="$TMP/stride_${s}_q${q}_${cutoff}.csv"
+    "$BIN" workloads/stride_321.txt --sched "$s" --quantum "$q" \
+        --no-paging --max-ticks "$cutoff" --csv "$pcsv" >/dev/null 2>&1
+    awk -F, -v lbl="$label" -v c="$cutoff" '
+        NR == 1 { next }
+        { cpu[$2] = $9; total += $9 }
+        END {
+            ta = 3.0 / 6.0; tb = 2.0 / 6.0; tc = 1.0 / 6.0
+            sa = total ? cpu["A"] / total : 0
+            sb = total ? cpu["B"] / total : 0
+            sc = total ? cpu["C"] / total : 0
+            ea = sa - ta; if (ea < 0) ea = -ea
+            eb = sb - tb; if (eb < 0) eb = -eb
+            ec = sc - tc; if (ec < 0) ec = -ec
+            me = ea; if (eb > me) me = eb; if (ec > me) me = ec
+            printf "%s,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.2f\n",
+                   lbl, c, cpu["A"], cpu["B"], cpu["C"], total,
+                   sa, sb, sc, me * 100.0
+        }' "$pcsv" >> "$outcsv"
+}
+
+exp_stride() {
+    raw="$OUT/stride.csv"
+    qraw="$OUT/stride_quantum.csv"
+    echo "sched,cutoff,a_cpu,b_cpu,c_cpu,total_cpu,a_share,b_share,c_share,max_abs_err_pp" > "$raw"
+    echo "quantum,cutoff,a_cpu,b_cpu,c_cpu,total_cpu,a_share,b_share,c_share,max_abs_err_pp" > "$qraw"
+    for s in stride mlfq; do
+        for cutoff in 5 10 30 100 300; do
+            exp_stride_row "$s" "$s" 1 "$cutoff" "$raw"
+        done
+    done
+    for q in 1 2 4 10; do
+        for cutoff in 5 10 30 100 300; do
+            exp_stride_row "$q" stride "$q" "$cutoff" "$qraw"
+        done
+    done
+    echo "stride: $raw, $qraw"
+}
+
 case "$WHICH" in
-    disk)   exp_disk ;;
-    sched)  exp_sched ;;
-    frames) exp_frames ;;
+    disk)     exp_disk ;;
+    sched)    exp_sched ;;
+    frames)   exp_frames ;;
+    stride)   exp_stride ;;
     recovery) exp_recovery ;;
-    all)    exp_disk; exp_sched; exp_frames; exp_recovery ;;
-    *)      echo "usage: sh tools/run_experiments.sh [disk|sched|frames|recovery|all] [outdir]" >&2; exit 2 ;;
+    all)      exp_disk; exp_sched; exp_frames; exp_stride; exp_recovery ;;
+    *)        echo "usage: sh tools/run_experiments.sh [disk|sched|frames|stride|recovery|all] [outdir]" >&2; exit 2 ;;
 esac
