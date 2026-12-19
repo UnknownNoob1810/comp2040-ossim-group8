@@ -9,6 +9,7 @@
  */
 #include <string.h>
 #include "sched.h"
+#include "kernel.h"
 #include "queue.h"
 
 scheduler_t *sched = NULL;
@@ -422,7 +423,9 @@ static scheduler_t sched_mlfq = {
  * charged `stride` on every CPU tick it actually consumes (including partial
  * quanta before blocking, excluding page-fault kernel ticks). At each quantum
  * boundary, the runnable process with the smallest `pass` runs, breaking ties
- * by lowest PID.
+ * by lowest PID. A virtual-time floor tracks the lowest active pass and is
+ * retained while the CPU is idle; new arrivals start at the floor and waking
+ * processes resume at max(saved_pass, floor).
  *
  * STRIDE_SCALE = lcm(1..16) * 10000 = 7,207,200,000: divisible by 1..16 and
  * 10000 (exact for the 3:2:1 reference test), stays strictly positive for all
@@ -430,12 +433,34 @@ static scheduler_t sched_mlfq = {
  * within INT_MAX ticks (2.15e9 * 7.21e9 < 1.84e19). */
 #define STRIDE_SCALE UINT64_C(7207200000)
 
-static queue_t stride_q;
+static queue_t  stride_q;
+static uint64_t stride_floor = 0;
+static bool     stride_joined[MAX_PROCS + 1];
+static pcb_t   *stride_preempted = NULL;
 
 static bool stride_before(const pcb_t *a, const pcb_t *b)
 {
     if (a->pass != b->pass) return a->pass < b->pass;
     return a->pid < b->pid;
+}
+
+static void stride_refresh_floor(void)
+{
+    bool found = false;
+    uint64_t min_pass = 0;
+
+    if (running && running->state == P_RUNNING) {
+        min_pass = running->pass;
+        found = true;
+    }
+    for (int i = 0; i < q_size(&stride_q); i++) {
+        pcb_t *p = q_at(&stride_q, i);
+        if (!found || p->pass < min_pass) {
+            min_pass = p->pass;
+            found = true;
+        }
+    }
+    if (found) stride_floor = min_pass;
 }
 
 static pcb_t *stride_peek_min(void)
@@ -452,6 +477,9 @@ static pcb_t *stride_peek_min(void)
 static void stride_init(void)
 {
     q_init(&stride_q);
+    stride_floor = 0;
+    memset(stride_joined, 0, sizeof(stride_joined));
+    stride_preempted = NULL;
     for (int i = 0; i < nprocs; i++) {
         int t = procs[i].tickets > 0 ? procs[i].tickets : 1;
         procs[i].stride = STRIDE_SCALE / (uint64_t)t;
@@ -461,15 +489,32 @@ static void stride_init(void)
 
 static void stride_enqueue(pcb_t *p)
 {
-    p->quantum_used = 0;
+    if (p == stride_preempted) {
+        stride_preempted = NULL;
+    } else {
+        stride_preempted = NULL;
+        stride_refresh_floor();
+        if (!stride_joined[p->pid]) {
+            stride_joined[p->pid] = true;
+            p->pass = stride_floor;
+        } else if (p->pass < stride_floor) {
+            p->pass = stride_floor;
+        }
+        p->quantum_used = 0;
+    }
     q_push(&stride_q, p);
+    stride_refresh_floor();
 }
 
 static bool stride_should_preempt(pcb_t *r)
 {
+    stride_refresh_floor();
     if (r->quantum_used < cfg.quantum) return false;
     pcb_t *best = stride_peek_min();
-    if (best && stride_before(best, r)) return true;
+    if (best && stride_before(best, r)) {
+        stride_preempted = r;
+        return true;
+    }
     r->quantum_used = 0;
     return false;
 }
@@ -485,12 +530,14 @@ static pcb_t *stride_pick(void)
 static void stride_on_dispatch(pcb_t *p)
 {
     p->quantum_used = 0;
+    stride_refresh_floor();
 }
 
 static void stride_on_tick(pcb_t *r)
 {
     r->quantum_used++;
     r->pass += r->stride;
+    stride_refresh_floor();
 }
 
 static int stride_ready_count(void)
