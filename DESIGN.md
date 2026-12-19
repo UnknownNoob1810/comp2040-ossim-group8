@@ -85,7 +85,7 @@ Add an optional `--recover least-cpu|most-held` used with a positive `--deadlock
 
 Use `kernel_abort()` to terminate one victim and release its allocations. Recompute the deadlocked set after the releases and wakeups before choosing another victim. A terminated PID is ineligible thereafter. For equal policy scores, prefer the workload name with fewer previous victim selections in this run, then the lower PID. This also avoids repeatedly penalizing the same named job on ties if it appears in several episodes. Trace the detection tick, victim, policy, released instances and discarded CPU ticks.
 
-Status: implemented in `src/sync.c`. All hand-computed cases below pass in `make test` (73 checks), including the least-cpu tie on the Sec. 8.6.2 table (P1..P4 have each used 6 CPU ticks, so P1, the lowest pid, is aborted). The experiment is still to do.
+Status: implemented in `src/sync.c`. All hand-computed cases below pass in `make test`, including the least-cpu tie on the Sec. 8.6.2 table (P1..P4 have each used 6 CPU ticks, so P1, the lowest pid, is aborted). The experiment is still to do.
 
 ### Hand-computed tests
 

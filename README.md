@@ -41,12 +41,41 @@ FAIL once it is.
 | Checkpoint 2 | SSTF, SCAN, C-LOOK in `src/disk.c` | done, tests pass |
 | Checkpoint 2 | workload generator `gen/gen_workload.py` | done, tests pass |
 | Checkpoint 2 | experiment runner `tools/run_experiments.sh` | done |
+| Checkpoint 2 | sample generated workloads in `workloads/gen/`, 100-seed check | done, tests pass |
 | Checkpoint 2 | deadlock fixtures: Sec. 8.6.2 table and two-process recovery workload | done, tests pass |
 | Final, Theme 8 | deadlock recovery `--recover least-cpu\|most-held` in `src/sync.c` | done, tests pass |
 | Final, Theme 8 | recovery experiment (detection interval, both policies) | to do |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
+
+## Checkpoint 2 submission
+
+Changes made on 2026-12-19 to follow the Checkpoint 2 sheet on Canvas
+(COMP2040_Checkpoint2.pdf):
+
+- the generator moved from `tools/` to `gen/gen_workload.py`;
+- three generated workloads are in `workloads/gen/`, each with the command
+  that makes it again in its second line;
+- `make test` checks that seeds 1..100 all finish under three settings
+  (sheet Sec. 3.3), and that the files in `workloads/gen/` are made again
+  exactly;
+- `deadlock-recovery.txt`, a patch file committed by mistake, was removed.
+
+The zip holds the report and `ossim/` without `.git` or build files.
+`git archive` takes only the committed files, so no `make clean` is needed:
+
+```
+git archive --prefix=ossim/ -o Group08_CP2.zip HEAD
+zip Group08_CP2.zip Group08_CP2.pdf
+```
+
+Check it on a fresh copy before submitting:
+
+```
+mkdir /tmp/zipcheck && cd /tmp/zipcheck && unzip ~/path/to/Group08_CP2.zip
+cd ossim && make && make test
+```
 
 ## Deadlock recovery
 
