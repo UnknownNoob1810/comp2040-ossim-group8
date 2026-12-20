@@ -315,8 +315,16 @@ void kernel_run(void)
         execute_tick();
         disk_kick();          /* requests made during this tick */
 
-        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0)
+        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0) {
+            /* The check runs at the end of the tick, so a process that
+             * recovery wakes finishes its zero-time ops at now + 1, as if
+             * the CPU had ended them, and a disk request it makes is seen
+             * in this tick, like requests made during execute_tick(). */
+            executing = true;
             deadlock_check();
+            executing = false;
+            if (cfg.recover_name) disk_kick();
+        }
         now++;
     }
     if (finished < nprocs)

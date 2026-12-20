@@ -54,4 +54,8 @@ void res_release(pcb_t *p, resource_t *r, int n);
 /* Called every cfg.deadlock_interval ticks. You write this one. */
 void deadlock_check(void);
 
+/* Totals of deadlock recovery (--recover) over the run, for the report. */
+extern long long recover_released_instances;   /* instances freed by aborts */
+extern long      recover_discarded_cpu;        /* CPU ticks the victims had used */
+
 #endif

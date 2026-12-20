@@ -102,6 +102,7 @@ int main(int argc, char **argv)
     if (!cfg.workload_path) { usage(); return 1; }
     if (cfg.quantum <= 0) die("--quantum must be positive");
     if (cfg.max_ticks <= 0) die("--max-ticks must be positive");
+    if (cfg.deadlock_interval < 0) die("--deadlock-every must be 0 or positive");
     if (cfg.recover_name) {
         if (strcmp(cfg.recover_name, "least-cpu") && strcmp(cfg.recover_name, "most-held"))
             die("--recover must be 'least-cpu' or 'most-held'");

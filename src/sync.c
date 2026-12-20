@@ -14,6 +14,9 @@ int        nres = 0;
  * latest of these among the processes of one cycle is when the cycle closed. */
 static tick_t res_blocked_at[MAX_PROCS + 1];
 
+long long recover_released_instances = 0;
+long      recover_discarded_cpu = 0;
+
 ksem_t *sem_find(const char *name)
 {
     for (int i = 0; i < nsems; i++) if (strcmp(sems[i].name, name) == 0) return &sems[i];
@@ -131,8 +134,8 @@ void res_release(pcb_t *p, resource_t *r, int n)
  * kernel_abort(), which releases its allocations and wakes the waiters it
  * can. The set is then computed again, and another victim is chosen until
  * no deadlock is left. Every victim is printed as
- *     RECOVER t=<now> policy=<name> victim=<pid> (<name>) cpu_discarded=<n> released=<n>
- *             cycle_closed=<t> delay=<now - t>
+ *     RECOVER t=<now> pid=<pid> name=<name> policy=<policy> released=<n>
+ *             discarded_cpu=<n> cycle_closed=<t> delay=<now - t>
  * on one line. The cycle of the victim is the part of the deadlocked set that
  * is connected to it by "waits for a resource the other holds"; cycle_closed
  * is the latest tick at which one of its processes blocked, so delay is how
@@ -235,10 +238,11 @@ static int detect(bool deadlocked[])
     return count;
 }
 
-/* Instances of every resource type that pid holds. */
-static int held_instances(int pid)
+/* Instances of every resource type that pid holds. long long, because the
+ * sum over several large resources can pass INT_MAX. */
+static long long held_instances(int pid)
 {
-    int total = 0;
+    long long total = 0;
 
     for (int j = 0; j < nres; j++) {
         total += resources[j].allocated[pid];
@@ -340,7 +344,7 @@ static pcb_t *choose_victim(const bool deadlocked[])
 {
     bool most_held = strcmp(cfg.recover_name, "most-held") == 0;
     pcb_t *best = NULL;
-    long best_score = 0;
+    long long best_score = 0;
 
     for (int i = 0; i < nprocs; i++) {
         pcb_t *p = &procs[i];
@@ -350,7 +354,7 @@ static pcb_t *choose_victim(const bool deadlocked[])
         }
 
         /* Larger score is better, so least-cpu uses minus the CPU time. */
-        long score = most_held ? held_instances(p->pid) : -(long)p->cpu_time;
+        long long score = most_held ? held_instances(p->pid) : -(long long)p->cpu_time;
 
         if (best == NULL || score > best_score) {
             best = p;
@@ -405,13 +409,15 @@ void deadlock_check(void)
     while (cfg.recover_name && count > 0) {
         pcb_t *v = choose_victim(deadlocked);
         long discarded = v->cpu_time;
-        int released = held_instances(v->pid);
+        long long released = held_instances(v->pid);
         tick_t closed = cycle_closed_at(deadlocked, v->pid);
 
-        printf("RECOVER t=%ld policy=%s victim=%d (%s) cpu_discarded=%ld released=%d "
+        printf("RECOVER t=%ld pid=%d name=%s policy=%s released=%lld discarded_cpu=%ld "
                "cycle_closed=%ld delay=%ld\n",
-               now, cfg.recover_name, v->pid, v->name, discarded, released,
+               now, v->pid, v->name, cfg.recover_name, released, discarded,
                closed, now - closed);
+        recover_released_instances += released;
+        recover_discarded_cpu += discarded;
         count_victim(v->name);
         kernel_abort(v);   /* releases its allocations and wakes waiters */
 
