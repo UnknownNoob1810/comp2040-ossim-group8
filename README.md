@@ -104,11 +104,13 @@ ties go to the name chosen less often, then the lower pid. Each victim is
 printed as
 
 ```
-RECOVER t=10 policy=least-cpu victim=2 (B) cpu_discarded=3 released=1 cycle_closed=7 delay=3
+RECOVER t=10 pid=2 name=B policy=least-cpu released=1 discarded_cpu=3 cycle_closed=7 delay=3
 ```
 
 `cycle_closed` is the tick at which the last process of the victim's cycle
 blocked, and `delay` is how long the deadlock lasted before it was broken.
+With `--recover` the summary also gives the totals of the run, e.g.
+`recover=least-cpu released_instances=6 discarded_cpu=12`.
 `sh tools/run_experiments.sh recovery` runs both policies and a
 detection-only control at detection intervals 1, 5, 10 and 20 on
 `workloads/deadlock_cycles.txt` (four independent cycles) and writes
