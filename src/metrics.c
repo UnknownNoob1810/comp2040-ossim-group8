@@ -5,6 +5,7 @@
 #include "mem.h"
 #include "disk.h"
 #include "sched.h"
+#include "sync.h"
 
 void metrics_print_gantt(void)
 {
@@ -47,6 +48,9 @@ void metrics_report(void)
     double util = now ? 100.0 * cpu_busy_ticks / now : 0;
     printf("\nsummary\n");
     printf("  ticks=%ld finished=%d/%d aborted=%d\n", now, done, nprocs, aborted);
+    if (cfg.recover_name)
+        printf("  recover=%s released_instances=%lld discarded_cpu=%ld\n",
+               cfg.recover_name, recover_released_instances, recover_discarded_cpu);
     printf("  cpu_busy=%ld cpu_idle=%ld cpu_kernel=%ld utilization=%.2f%%\n",
            cpu_busy_ticks, cpu_idle_ticks, cpu_kernel_ticks, util);
     printf("  throughput=%.4f procs/tick context_switches=%ld\n",

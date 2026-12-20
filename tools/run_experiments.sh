@@ -163,14 +163,14 @@ exp_frames() {
 # policy (none = detection only, the control) and detection interval, one row:
 #   recoveries        RECOVER lines (victims aborted)
 #   delay_median/max  ticks from the close of a cycle to its recovery
-#   cpu_discarded     CPU ticks the victims had used, summed
+#   discarded_cpu     CPU ticks the victims had used, summed
 #   unresolved        cycles still deadlocked at --max-ticks (every cycle has
 #                     two processes, so this is the unfinished, not aborted,
 #                     processes divided by 2)
 exp_recovery() {
     W=workloads/deadlock_cycles.txt
     raw="$OUT/recovery.csv"
-    echo "policy,interval,recoveries,delay_median,delay_max,cpu_discarded,aborted,finished,procs,unresolved,avg_turnaround,ticks" > "$raw"
+    echo "policy,interval,recoveries,delay_median,delay_max,discarded_cpu,aborted,finished,procs,unresolved,avg_turnaround,ticks" > "$raw"
     for policy in none least-cpu most-held; do
         for n in 1 5 10 20; do
             rec=""; [ "$policy" = none ] || rec="--recover $policy"
@@ -183,7 +183,7 @@ exp_recovery() {
                     med = (k % 2) ? d[(k + 1) / 2] : (d[k / 2] + d[k / 2 + 1]) / 2
                     print k "," med "," d[k]
                 }')
-            cpu=$(echo "$out" | sed -n 's/^RECOVER .* cpu_discarded=\([0-9]*\).*/\1/p' |
+            cpu=$(echo "$out" | sed -n 's/^RECOVER .* discarded_cpu=\([0-9]*\).*/\1/p' |
                   awk '{ s += $1 } END { print s + 0 }')
             sum=$(echo "$out" | awk '/^summary/ { s = 1; next }
                 s { for (i = 1; i <= NF; i++) { split($i, kv, "="); m[kv[1]] = kv[2] } }

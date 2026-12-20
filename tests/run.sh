@@ -90,14 +90,14 @@ fi
 # Two-process cycle (hand computation in DESIGN.md and at the top of the file):
 #   least-cpu -> B (3 CPU ticks discarded), A gets S and finishes
 #   most-held -> A (holds 2 instances), B gets R and finishes
-check "Recovery least-cpu: victim is B (pid 2)" "$DLREC --recover least-cpu" "victim=2"
-check "Recovery least-cpu: 3 CPU ticks discarded" "$DLREC --recover least-cpu" "cpu_discarded=3"
+check "Recovery least-cpu: victim is B (pid 2)" "$DLREC --recover least-cpu" "pid=2"
+check "Recovery least-cpu: 3 CPU ticks discarded" "$DLREC --recover least-cpu" "discarded_cpu=3"
 check "Recovery least-cpu: survivor A gets S after the release" \
       "$DLREC --recover least-cpu --trace" "P1 granted 1 of 'S'"
 check "Recovery least-cpu: A finishes" "$DLREC --recover least-cpu" "finished=1/2"
 check "Recovery least-cpu: exactly one process aborted" "$DLREC --recover least-cpu" "aborted=1"
-check "Recovery most-held: victim is A (pid 1)" "$DLREC --recover most-held" "victim=1"
-check "Recovery most-held: 5 CPU ticks discarded" "$DLREC --recover most-held" "cpu_discarded=5"
+check "Recovery most-held: victim is A (pid 1)" "$DLREC --recover most-held" "pid=1"
+check "Recovery most-held: 5 CPU ticks discarded" "$DLREC --recover most-held" "discarded_cpu=5"
 check "Recovery most-held: survivor B gets R after the release" \
       "$DLREC --recover most-held --trace" "P2 granted 1 of 'R'"
 check "Recovery most-held: B finishes" "$DLREC --recover most-held" "finished=1/2"
@@ -116,7 +116,7 @@ done
 # Textbook Sec. 8.6.2 table: most-held aborts P2 (pid 3, 3 A + 3 C = 6
 # instances), then P1, P3 and P4 get their requests and finish.
 check "Recovery Sec. 8.6.2 most-held: victim is P2 (pid 3)" \
-      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "victim=3"
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "pid=3"
 check "Recovery Sec. 8.6.2 most-held: 6 instances released" \
       "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover most-held" "released=6"
 check "Recovery Sec. 8.6.2 most-held: the other four finish" \
@@ -124,7 +124,7 @@ check "Recovery Sec. 8.6.2 most-held: the other four finish" \
 # least-cpu: P1..P4 have all used 6 CPU ticks, so the tie goes to the lower
 # pid, P1 (pid 2).
 check "Recovery Sec. 8.6.2 least-cpu: tie goes to P1 (pid 2)" \
-      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover least-cpu" "victim=2"
+      "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover least-cpu" "pid=2"
 check "Recovery Sec. 8.6.2 least-cpu: the other four finish" \
       "$BIN workloads/deadlock_8_6_2.txt $DL862 --recover least-cpu" "finished=4/5"
 check "Recovery on the safe table: nobody aborted" \
@@ -148,8 +148,8 @@ CYC="$BIN workloads/deadlock_cycles.txt --sched rr --quantum 2 --no-paging --max
 for case in "least-cpu Y1,X2,Y3,X4 12" "most-held X1,X2,X3,X4 16"; do
     set -- $case
     out=$($CYC --recover "$1" 2>&1) || true
-    victims=$(echo "$out" | sed -n 's/^RECOVER .*victim=[0-9]* (\([^)]*\)).*/\1/p' | paste -sd, -)
-    total=$(echo "$out" | sed -n 's/^RECOVER .* cpu_discarded=\([0-9]*\).*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+    victims=$(echo "$out" | sed -n 's/^RECOVER .* name=\([^ ]*\) .*/\1/p' | paste -sd, -)
+    total=$(echo "$out" | sed -n 's/^RECOVER .* discarded_cpu=\([0-9]*\).*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
     if [ "$victims" = "$2" ] && [ "$total" = "$3" ]; then
         echo "PASS  Four cycles, $1: victims $2, $3 CPU ticks discarded"; pass=$((pass + 1))
     else
@@ -159,6 +159,110 @@ for case in "least-cpu Y1,X2,Y3,X4 12" "most-held X1,X2,X3,X4 16"; do
     check "Four cycles, $1: the other 6 processes finish" "$CYC --recover $1" "finished=6/10"
 done
 check "Four cycles, detection only: only the 2 bg processes finish" "$CYC" "finished=2/10"
+
+check "Four cycles, least-cpu: summary totals" "$CYC --recover least-cpu" \
+      "recover=least-cpu released_instances=6 discarded_cpu=12"
+check "Four cycles, most-held: summary totals" "$CYC --recover most-held" \
+      "recover=most-held released_instances=8 discarded_cpu=16"
+
+# Recovery runs at the end of a tick, so what a woken survivor does in zero
+# time happens at now + 1, the same as when the CPU ends an op.
+#   A: acquire R, cpu 2, acquire S (blocks), release S, release R
+#   B: acquire S, cpu 1, acquire R (blocks), release R, release S
+# RR q=1: A runs ticks 0 and 2, B tick 1. A blocks at the end of tick 2 and
+# closes the cycle; least-cpu aborts B (1 CPU tick) in that check, A gets S,
+# releases and terminates at the end of tick 2: finish = 3.
+RT=${TMPDIR:-/tmp}/ossim_rec_$$
+cat > "$RT.a.txt" <<'EOF'
+resource R 1
+resource S 1
+process A arrive=0 pages=1
+    acquire R
+    cpu 2
+    acquire S
+    release S
+    release R
+end
+process B arrive=0 pages=1
+    acquire S
+    cpu 1
+    acquire R
+    release R
+    release S
+end
+EOF
+$BIN "$RT.a.txt" --sched rr --quantum 1 --deadlock-every 1 --recover least-cpu --max-ticks 20 \
+     --no-paging --csv "$RT.csv" >/dev/null 2>&1 || true
+afin=$(awk -F, '$2 == "A" { print $5 }' "$RT.csv" 2>/dev/null)
+if [ "$afin" = 3 ]; then
+    echo "PASS  Recovery: survivor with no CPU op left finishes at the end of the tick (finish=3)"; pass=$((pass + 1))
+else
+    echo "FAIL  Recovery: survivor with no CPU op left finishes at the end of the tick"
+    echo "      expected: finish=3"; echo "      got:      finish=$afin"; fail=1
+fi
+
+# The same cycle, but A makes a disk request right after it gets S. The
+# request is made at the end of tick 2 and starts at once, so it waits 0.
+cat > "$RT.d.txt" <<'EOF'
+resource R 1
+resource S 1
+process A arrive=0 pages=1
+    acquire R
+    cpu 2
+    acquire S
+    disk 0
+    release S
+    release R
+end
+process B arrive=0 pages=1
+    acquire S
+    cpu 1
+    acquire R
+    release R
+    release S
+end
+EOF
+check "Recovery: a disk request of the survivor starts at once (avg_disk_wait=0.00)" \
+      "$BIN $RT.d.txt --sched rr --quantum 1 --deadlock-every 1 --recover least-cpu --no-paging --seek-cost 0 --transfer-cost 2 --max-ticks 20" \
+      "avg_disk_wait=0.00"
+
+# most-held adds the instances of every resource in 64 bits: A holds
+# 3 x 10^9 instances, more than INT_MAX. B holds R4 and asks for 1 of R1.
+cat > "$RT.b.txt" <<'EOF'
+resource R1 1000000000
+resource R2 1000000000
+resource R3 1000000000
+resource R4 1
+process A arrive=0 pages=1
+    acquire R1 1000000000
+    acquire R2 1000000000
+    acquire R3 1000000000
+    cpu 2
+    acquire R4 1
+    cpu 1
+end
+process B arrive=0 pages=1
+    acquire R4 1
+    cpu 3
+    acquire R1 1
+    cpu 1
+end
+EOF
+check "Recovery most-held: 3 x 10^9 held instances do not overflow" \
+      "$BIN $RT.b.txt --sched rr --quantum 1 --deadlock-every 1 --recover most-held --no-paging --max-ticks 20" \
+      "released=3000000000"
+rm -f "$RT.a.txt" "$RT.d.txt" "$RT.b.txt" "$RT.csv"
+
+# Command line: --recover needs a positive --deadlock-every and a known
+# policy, and --deadlock-every cannot be negative.
+for bad in "--recover least-cpu" "--deadlock-every 0 --recover least-cpu" \
+           "--deadlock-every 5 --recover bogus" "--deadlock-every -1"; do
+    if $BIN workloads/deadlock_recovery.txt $bad --no-paging >/dev/null 2>&1; then
+        echo "FAIL  Command line: '$bad' should be rejected"; fail=1
+    else
+        echo "PASS  Command line: '$bad' is rejected"; pass=$((pass + 1))
+    fi
+done
 
 for s in fcfs sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
