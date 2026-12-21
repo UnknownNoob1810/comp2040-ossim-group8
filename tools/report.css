@@ -1,0 +1,207 @@
+@page {
+  size: A4;
+  margin: 12.5mm 13mm 13.5mm 13mm;
+  @bottom-center {
+    content: "COMP2040 Operating Systems (Fall 2026) — Group 8 · Page " counter(page) " of " counter(pages);
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 7.5pt;
+    color: #64748b;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-size: 8.6pt;
+  line-height: 1.38;
+  color: #1e293b;
+  margin: 0;
+  padding: 0;
+}
+
+.title-block {
+  border-top: 4px solid #003366;
+  border-bottom: 1.5px solid #cbd5e1;
+  padding: 10px 0 8px 0;
+  margin-bottom: 10px;
+}
+
+.course-tag {
+  font-size: 7.8pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #00509e;
+  margin: 0 0 4px 0;
+}
+
+h1 {
+  font-size: 16.5pt;
+  line-height: 1.22;
+  color: #0f172a;
+  margin: 0 0 5px 0;
+  font-weight: 700;
+}
+
+.subtitle {
+  font-size: 8.4pt;
+  color: #475569;
+  margin: 0;
+}
+
+.subtitle a {
+  color: #00509e;
+  text-decoration: none;
+}
+
+h2 {
+  font-size: 11.6pt;
+  color: #003366;
+  border-bottom: 1.2px solid #cbd5e1;
+  padding-bottom: 2px;
+  margin: 13px 0 6px 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+h3 {
+  font-size: 9.7pt;
+  color: #0f172a;
+  margin: 9px 0 4px 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+p {
+  margin: 0 0 5px 0;
+  text-align: justify;
+  hyphens: auto;
+  orphans: 3;
+  widows: 3;
+}
+
+p:has(> em:only-child) {
+  break-after: avoid;
+  page-break-after: avoid;
+  margin-top: 6px;
+  margin-bottom: 2px;
+  color: #334155;
+}
+
+ul, ol {
+  margin: 2px 0 6px 0;
+  padding-left: 18px;
+}
+
+li {
+  margin-bottom: 2.5px;
+  text-align: justify;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 8px 0;
+}
+
+code {
+  font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 7.8pt;
+  background: #f1f5f9;
+  padding: 0.5px 3px;
+  border-radius: 2.5px;
+  color: #0f172a;
+}
+
+pre {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-left: 3px solid #00509e;
+  border-radius: 3px;
+  padding: 6px 8px;
+  margin: 6px 0 7px 0;
+  overflow-x: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+  font-size: 7.1pt;
+  line-height: 1.34;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 5px 0 8px 0;
+  font-size: 7.5pt;
+  line-height: 1.28;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+th {
+  background: #003366;
+  color: #ffffff;
+  font-weight: 600;
+  text-align: left;
+  padding: 3.5px 5px;
+  border: 1px solid #003366;
+}
+
+th code {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  padding: 0.5px 3px;
+}
+
+td {
+  padding: 2.2px 4.5px;
+  border: 1px solid #cbd5e1;
+  vertical-align: top;
+}
+
+td:first-child code {
+  white-space: nowrap;
+}
+
+tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+th[style*="text-align: right"], td[style*="text-align: right"] {
+  text-align: right;
+}
+
+figure {
+  margin: 6px 0 7px 0;
+  text-align: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+figure img {
+  max-width: 100%;
+  max-height: 54mm;
+  width: auto;
+  height: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 2px;
+}
+
+figcaption {
+  font-size: 7.6pt;
+  color: #475569;
+  font-style: italic;
+  margin-top: 2px;
+}
+
+p > img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 4px auto;
+}

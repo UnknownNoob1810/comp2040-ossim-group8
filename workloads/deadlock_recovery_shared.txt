@@ -1,0 +1,56 @@
+# Theme 8 (Deadlock Recovery) overlapping-hub deadlock workload.
+# Shows that greedy least-cpu is not always globally optimal when a single
+# hub holds resources needed by multiple smaller processes.
+#
+# Resources: R = 1, S = 1, T = 2.  Snapshot once all three block (Avail = 0,0,0):
+#
+#   Process   Allocation (R,S,T)  Held  CPU before block   Request (R,S,T)
+#   Hub (P1)  1, 1, 0               2          5           0, 0, 2
+#   A   (P2)  0, 0, 1               1          3           1, 0, 0
+#   B   (P3)  0, 0, 1               1          3           0, 1, 0
+#
+# Hand computation at the first detection pass (t=10 under RR q=2):
+#   most-held : aborts Hub (held=2, 5 CPU) -> releases R=1, S=1 -> A and B finish.
+#               Total: 1 aborted, 2/3 finished, 5 CPU ticks discarded.
+#   least-cpu : aborts A (cpu=3, pid 2) -> Avail=(0,0,1), Hub still needs T=2
+#               and B needs S=1 (still deadlocked!) -> recomputes and aborts B
+#               (cpu=3, pid 3) in the same check -> Hub gets T=2 and finishes.
+#               Total: 2 aborted, 1/3 finished, 6 CPU ticks discarded.
+#
+#   ./ossim workloads/deadlock_recovery_shared.txt --sched rr --quantum 2 --no-paging \
+#       --deadlock-every 1 --recover most-held --max-ticks 40
+#   ./ossim workloads/deadlock_recovery_shared.txt --sched rr --quantum 2 --no-paging \
+#       --deadlock-every 1 --recover least-cpu --max-ticks 40
+
+resource R 1
+resource S 1
+resource T 2
+
+process Hub arrive=0 pages=1
+    acquire R 1
+    acquire S 1
+    cpu 5
+    acquire T 2
+    cpu 1
+    release T 2
+    release S 1
+    release R 1
+end
+
+process A arrive=0 pages=1
+    acquire T 1
+    cpu 3
+    acquire R 1
+    cpu 1
+    release R 1
+    release T 1
+end
+
+process B arrive=0 pages=1
+    acquire T 1
+    cpu 3
+    acquire S 1
+    cpu 1
+    release S 1
+    release T 1
+end
