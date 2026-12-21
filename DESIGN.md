@@ -1,8 +1,10 @@
 # Checkpoint 2 design note
 
-The group will extend `ossim` with Stride Scheduling and Deadlock Recovery. The options below are proposed interfaces.
+`ossim` implements Theme 4 (Stride Scheduling) and Theme 8 (Deadlock Recovery). The sections below document their interfaces, hand checks and measured results.
 
-## Team assignments
+Clock is checked on the textbook string with three frames (14 faults) and on `workloads/clock4.txt` with four frames (8 faults). The latter checks that a hit restores the reference bit before the next eviction and that the hand wraps after frame 3.
+
+## Original team assignments (planning only)
 
 | Member | Checkpoint 2 (Week 12) | Final submission and demo (Week 15) |
 |---|---|---|
