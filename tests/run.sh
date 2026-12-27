@@ -165,6 +165,32 @@ check "Four cycles, least-cpu: summary totals" "$CYC --recover least-cpu" \
 check "Four cycles, most-held: summary totals" "$CYC --recover most-held" \
       "recover=most-held released_instances=8 discarded_cpu=16"
 
+# Two more recovery workloads (hand computation at the top of each file).
+# deadlock_recovery_exp.txt: four cycles, one after another.
+#   least-cpu aborts B1 A2 B3 A4, 2+3+1+4 = 10 CPU ticks discarded
+#   most-held aborts A1 A2 A3 B4, 8+3+10+9 = 30 CPU ticks discarded
+# deadlock_recovery_shared.txt: Hub holds R and S, A and B hold one T each,
+# and Hub waits for both T.
+#   most-held aborts Hub, 5 CPU ticks; A and B finish
+#   least-cpu aborts A, which is not enough, then B, 3+3 = 6; Hub finishes
+for case in "exp least-cpu B1,A2,B3,A4 10 4/8" "exp most-held A1,A2,A3,B4 30 4/8" \
+            "shared least-cpu A,B 6 1/3" "shared most-held Hub 5 2/3"; do
+    set -- $case
+    for n in 1 5 20; do
+        out=$($BIN workloads/deadlock_recovery_$1.txt --sched rr --quantum 2 --no-paging \
+              --deadlock-every $n --recover "$2" --max-ticks 400 2>&1) || true
+        victims=$(echo "$out" | sed -n 's/^RECOVER .* name=\([^ ]*\) .*/\1/p' | paste -sd, -)
+        got="$victims $(echo "$out" | sed -n 's/.*recover=.* discarded_cpu=\([0-9]*\).*/\1/p') \
+$(echo "$out" | sed -n 's/.*finished=\([0-9/]*\).*/\1/p')"
+        if [ "$got" = "$3 $4 $5" ]; then
+            echo "PASS  Recovery $1, $2, every $n: victims $3, $4 CPU ticks, finished $5"; pass=$((pass + 1))
+        else
+            echo "FAIL  Recovery $1, $2, every $n"
+            echo "      expected: $3 $4 $5"; echo "      got:      $got"; fail=1
+        fi
+    done
+done
+
 # Recovery runs at the end of a tick, so what a woken survivor does in zero
 # time happens at now + 1, the same as when the CPU ends an op.
 #   A: acquire R, cpu 2, acquire S (blocks), release S, release R
