@@ -22,7 +22,8 @@
 #           3:2:1 at cutoffs 5..300 ticks, plus Stride quantum sensitivity.
 #   recovery  (Theme 8) Recovery delay and CPU work discarded for the two
 #           victim policies at detection intervals 1, 5, 10 and 20, with a
-#           detection-only control. One fixed workload, no seeds.
+#           detection-only control. Uses independent cycles, a tight cutoff,
+#           and an overlapping-hub workload. No seeds.
 #
 # Everything is fixed by the seeds, so a run can be repeated exactly.
 # Settings can be changed from the environment, e.g.
@@ -156,45 +157,131 @@ exp_frames() {
     echo "frames: $raw, $OUT/frames_mean.csv"
 }
 
-# --- recovery: detection interval and victim policy (Theme 8) ------------
-# A fixed workload, workloads/deadlock_cycles.txt: four independent
-# two-process cycles that close at different ticks, and two processes that
-# never deadlock. The run is deterministic, so there are no seeds. For every
-# policy (none = detection only, the control) and detection interval, one row:
-#   recoveries        RECOVER lines (victims aborted)
-#   delay_median/max  ticks from the close of a cycle to its recovery
-#   discarded_cpu     CPU ticks the victims had used, summed
-#   unresolved        cycles still deadlocked at --max-ticks (every cycle has
-#                     two processes, so this is the unfinished, not aborted,
-#                     processes divided by 2)
+# --- recovery: Theme 8, interval vs delay and discarded CPU ----------------
+exp_recovery_one() {
+    pol="$1"
+    interval="$2"
+    maxt="$3"
+    out_raw="$4"
+    cycles_csv="$5"
+    log="$TMP/rec_${pol}_${interval}_${maxt}.log"
+    pcsv="$TMP/rec_${pol}_${interval}_${maxt}.csv"
+    if [ "$pol" = "detect-only" ]; then
+        "$BIN" workloads/deadlock_recovery_exp.txt --sched rr --quantum 2 \
+            --no-paging --deadlock-every "$interval" --max-ticks "$maxt" \
+            --csv "$pcsv" --trace > "$log" 2>&1
+    else
+        "$BIN" workloads/deadlock_recovery_exp.txt --sched rr --quantum 2 \
+            --no-paging --deadlock-every "$interval" --recover "$pol" \
+            --max-ticks "$maxt" --csv "$pcsv" --trace > "$log" 2>&1
+    fi
+    tot_blk=$(awk -F, 'NR > 1 { s += $10 } END { print s + 0 }' "$pcsv")
+    awk -v pol="$pol" -v iv="$interval" -v maxt="$maxt" -v tblk="$tot_blk" -v cfile="$cycles_csv" '
+        function abs_cycle(pid) { return int((pid + 1) / 2) }
+        /^\[t=/ && /acquire\(/ && /blocks/ {
+            t = $0; sub(/^\[t= */, "", t); sub(/\].*$/, "", t); t += 0
+            pid = $0; sub(/^.*\] P/, "", pid); sub(/ .*$/, "", pid); pid += 0
+            cyc = abs_cycle(pid)
+            blk_cnt[cyc]++
+            if (blk_cnt[cyc] == 2) closed[cyc] = t
+        }
+        /^RECOVER / {
+            t = pid = disc = -1; name = ""
+            for (i = 2; i <= NF; i++) {
+                split($i, kv, "=")
+                if (kv[1] == "t") t = kv[2] + 0
+                else if (kv[1] == "pid") pid = kv[2] + 0
+                else if (kv[1] == "name") name = kv[2]
+                else if (kv[1] == "discarded_cpu") disc = kv[2] + 0
+            }
+            cyc = abs_cycle(pid)
+            rec_t[cyc] = t; rec_v[cyc] = name; rec_d[cyc] = disc; rec_ok[cyc] = 1
+        }
+        /^summary/ { insum = 1; next }
+        insum {
+            for (i = 1; i <= NF; i++) {
+                if (split($i, kv, "=") != 2) continue
+                if (kv[1] == "finished") { split(kv[2], f, "/"); fin = f[1]; procs = f[2] }
+                else if (kv[1] == "aborted") ab = kv[2]
+                else if (kv[1] == "ticks") ticks = kv[2]
+                else if (kv[1] == "avg_turnaround") avg_ta = kv[2]
+                else if (kv[1] == "discarded_cpu") tot_disc = kv[2]
+                else if (kv[1] == "released_instances") tot_rel = kv[2]
+            }
+        }
+        END {
+            ncyc = 4; res = 0; unres = 0; nd = 0; maxd = -1
+            for (c = 1; c <= ncyc; c++) {
+                ct = (c in closed) ? closed[c] : "NA"
+                if (rec_ok[c] && ct != "NA") {
+                    d = rec_t[c] - ct
+                    delays[++nd] = d
+                    if (d > maxd) maxd = d
+                    res++
+                    if (cfile != "")
+                        printf "%s,%d,%d,%s,%d,%d,%s,%d,yes\n",
+                               pol, iv, c, ct, rec_t[c], d, rec_v[c], rec_d[c] >> cfile
+                } else {
+                    unres++
+                    if (cfile != "")
+                        printf "%s,%d,%d,%s,NA,NA,none,0,no\n", pol, iv, c, ct >> cfile
+                }
+            }
+            for (i = 2; i <= nd; i++) {
+                key = delays[i]; j = i - 1
+                while (j >= 1 && delays[j] > key) { delays[j + 1] = delays[j]; j-- }
+                delays[j + 1] = key
+            }
+            if (nd == 0) { med = "NA"; maxs = "NA" }
+            else {
+                med = (nd % 2 == 1) ? sprintf("%.1f", delays[(nd + 1) / 2]) \
+                                    : sprintf("%.1f", (delays[nd / 2] + delays[nd / 2 + 1]) / 2.0)
+                maxs = sprintf("%d", maxd)
+            }
+            if (tot_disc == "") tot_disc = 0
+            if (tot_rel == "") tot_rel = 0
+            if (avg_ta == "") avg_ta = "NA"
+            checks = (ticks > 1 && iv > 0) ? int((ticks - 1) / iv) : 0
+            printf "%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d,%d,%d,%d,%s,%d\n",
+                   pol, iv, maxt, ncyc, res, unres, med, maxs, checks,
+                   ab + 0, fin + 0, procs + 0, tot_rel + 0, tot_disc + 0, avg_ta, tblk + 0
+        }' "$log" >> "$out_raw"
+}
+
 exp_recovery() {
-    W=workloads/deadlock_cycles.txt
     raw="$OUT/recovery.csv"
-    echo "policy,interval,recoveries,delay_median,delay_max,discarded_cpu,aborted,finished,procs,unresolved,avg_turnaround,ticks" > "$raw"
-    for policy in none least-cpu most-held; do
-        for n in 1 5 10 20; do
-            rec=""; [ "$policy" = none ] || rec="--recover $policy"
-            out=$("$BIN" "$W" --sched rr --quantum 2 --no-paging --deadlock-every "$n" \
-                  --max-ticks 400 $rec 2>&1)
-            delays=$(echo "$out" | sed -n 's/^RECOVER .* delay=\([0-9]*\).*/\1/p' | sort -n)
-            stats=$(echo "$delays" | awk 'NF { d[++k] = $1 }
-                END {
-                    if (k == 0) { print "0,NA,NA"; exit }
-                    med = (k % 2) ? d[(k + 1) / 2] : (d[k / 2] + d[k / 2 + 1]) / 2
-                    print k "," med "," d[k]
-                }')
-            cpu=$(echo "$out" | sed -n 's/^RECOVER .* discarded_cpu=\([0-9]*\).*/\1/p' |
-                  awk '{ s += $1 } END { print s + 0 }')
-            sum=$(echo "$out" | awk '/^summary/ { s = 1; next }
-                s { for (i = 1; i <= NF; i++) { split($i, kv, "="); m[kv[1]] = kv[2] } }
-                END { split(m["finished"], f, "/")
-                      un = (f[2] - f[1] - m["aborted"]) / 2
-                      at = ("avg_turnaround" in m) ? m["avg_turnaround"] : "NA"
-                      print m["aborted"] "," f[1] "," f[2] "," un "," at "," m["ticks"] }')
-            echo "$policy,$n,$stats,$cpu,$sum" >> "$raw"
+    cycles="$OUT/recovery_cycles.csv"
+    cut="$OUT/recovery_cutoff.csv"
+    shared="$OUT/recovery_shared.csv"
+    hdr="policy,interval,max_ticks,cycles,resolved,unresolved,median_delay,max_delay,detection_checks,aborted,finished,procs,released_instances,discarded_cpu,avg_turnaround,total_block_time"
+    echo "$hdr" > "$raw"
+    echo "$hdr" > "$cut"
+    echo "policy,interval,cycle,closed_t,recovered_t,delay,victim,discarded_cpu,resolved" > "$cycles"
+    exp_recovery_one "detect-only" 1 120 "$raw" "$cycles"
+    for pol in least-cpu most-held; do
+        for iv in 1 5 10 20; do
+            exp_recovery_one "$pol" "$iv" 120 "$raw" "$cycles"
         done
     done
-    echo "recovery: $raw"
+    # Tight cutoff (79 ticks): cycle 4 closes at t=78, so only interval=1 resolves all 4.
+    exp_recovery_one "detect-only" 1 79 "$cut" ""
+    for pol in least-cpu most-held; do
+        for iv in 1 5 10 20; do
+            exp_recovery_one "$pol" "$iv" 79 "$cut" ""
+        done
+    done
+    # Overlapping-hub deadlock (workloads/deadlock_recovery_shared.txt).
+    echo "policy,aborted,finished,procs,released_instances,discarded_cpu,ticks" > "$shared"
+    for pol in detect-only least-cpu most-held; do
+        METRICS="aborted,finished,procs,released_instances,discarded_cpu,ticks"
+        if [ "$pol" = "detect-only" ]; then
+            row=$(metrics workloads/deadlock_recovery_shared.txt --sched rr --quantum 2 --no-paging --deadlock-every 1 --max-ticks 40 | sed 's/NA/0/g')
+        else
+            row=$(metrics workloads/deadlock_recovery_shared.txt --sched rr --quantum 2 --no-paging --deadlock-every 1 --recover "$pol" --max-ticks 40)
+        fi
+        echo "$pol,$row" >> "$shared"
+    done
+    echo "recovery: $raw, $cycles, $cut, $shared"
 }
 
 # --- stride: Theme 4, Stride vs MLFQ on 3:2:1 ticket share -----------------
