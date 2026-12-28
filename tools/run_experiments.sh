@@ -2,7 +2,7 @@
 # run_experiments.sh: run the core experiments for the report and write CSV.
 #
 #   make
-#   sh tools/run_experiments.sh [disk|sched|frames|stride|recovery|all] [outdir]
+#   sh tools/run_experiments.sh [disk|sched|quantum|frames|stride|recovery|all] [outdir]
 #
 # Each experiment generates workloads with gen/gen_workload.py for every
 # seed in $SEEDS, runs ossim on them, and writes two files to outdir
@@ -16,6 +16,8 @@
 #           C-LOOK under random and localized requests.
 #   sched   Waiting and response time of the six schedulers as I/O gets
 #           longer (I/O intensity).
+#   quantum Effect of time quantum on context switches and response time
+#           for RR and MLFQ with I/O length fixed at 2-6.
 #   frames  Page-fault rate and CPU utilization as the number of frames
 #           shrinks, for FIFO, LRU and Clock (onset of thrashing).
 #   stride  (Theme 4) Cumulative CPU shares of Stride vs MLFQ on tickets
@@ -131,6 +133,33 @@ exp_sched() {
     done
     mean "$raw" 2 > "$OUT/sched_mean.csv"
     echo "sched:  $raw, $OUT/sched_mean.csv"
+}
+
+
+# --- quantum: effect of time quantum on RR and MLFQ -------------------------
+exp_quantum() {
+    METRICS="avg_waiting,avg_response,avg_turnaround,utilization,context_switches,ticks,finished,procs"
+    raw="$OUT/quantum.csv"
+    echo "sched,quantum,seed,$METRICS" > "$raw"
+
+    for seed in $SEEDS; do
+        w="$TMP/quantum_$seed.txt"
+
+        # Match exp_sched with I/O length fixed at 2-6.
+        # Only the scheduling policy and quantum vary.
+        $GEN --seed "$seed" --procs 10 --interarrival 3 \
+             --bursts 3-5 --cpu 2-10 --io-len 2-6 \
+             --disk-frac 0 --no-refs > "$w"
+
+        for s in rr mlfq; do
+            for q in 1 2 4 8 16; do
+                echo "$s,$q,$seed,$(metrics "$w" --no-paging --sched "$s" --quantum "$q")" >> "$raw"
+            done
+        done
+    done
+
+    mean "$raw" 2 > "$OUT/quantum_mean.csv"
+    echo "quantum: $raw, $OUT/quantum_mean.csv"
 }
 
 # --- frames: page-fault rate and utilization as frames shrink --------------
@@ -326,12 +355,14 @@ exp_stride() {
     echo "stride: $raw, $qraw"
 }
 
+
 case "$WHICH" in
     disk)     exp_disk ;;
     sched)    exp_sched ;;
+    quantum)  exp_quantum ;;
     frames)   exp_frames ;;
     stride)   exp_stride ;;
     recovery) exp_recovery ;;
-    all)      exp_disk; exp_sched; exp_frames; exp_stride; exp_recovery ;;
-    *)        echo "usage: sh tools/run_experiments.sh [disk|sched|frames|stride|recovery|all] [outdir]" >&2; exit 2 ;;
+    all)      exp_disk; exp_sched; exp_quantum; exp_frames; exp_stride; exp_recovery ;;
+    *)        echo "usage: sh tools/run_experiments.sh [disk|sched|quantum|frames|stride|recovery|all] [outdir]" >&2; exit 2 ;;
 esac
