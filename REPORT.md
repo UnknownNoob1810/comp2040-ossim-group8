@@ -11,7 +11,7 @@
 | Nguyen Cong Nam | `NguyenCongNam1405` | V202301144 | Disk scheduling (SSTF/SCAN/C-LOOK), workload generator, core experiment runner |
 | Lai Duc Minh | `UnknownNoob1810` | V202301105 | CP1 CPU schedulers & deadlock detection, repository integration & final verification |
 
-**Abstract.** We present our completed implementation of `ossim`, a tick-driven C99 operating system simulator integrating CPU scheduling, multi-instance resource synchronization and deadlock detection, demand paging with global replacement, and single-head disk scheduling. Starting from the COMP2040 v2 scaffold, we completed all core policies (SJF, SRTF, preemptive priority, 3-level MLFQ, Section 8.6.2 deadlock detection, LRU, Clock, SSTF, SCAN, C-LOOK) and a deterministic Python workload generator. Because Group 8 has four members, we implemented **two** opt-in theme extensions: **Theme 4 (Stride Scheduling)** for deterministic proportional-share CPU allocation, and **Theme 8 (Deadlock Recovery)** with `least-cpu` and `most-held` victim selection plus an anti-repeat tie-breaker. The simulator compiles cleanly under `-std=c99 -Wall -Wextra -Werror` and passes **128/128** automated tests (including under AddressSanitizer and UndefinedBehaviorSanitizer). Across five reproducible experiments, we quantify I/O-dependent scheduling trade-offs, thrashing collapse (13.26% vs. 34.95% CPU utilization), ~78% disk head-movement reductions over FCFS, exact `3:2:1` Stride convergence (0.00 percentage-point error at 30 and 300 ticks vs. 16.67 pp for MLFQ), and the interval-versus-overhead and independent-versus-overlapping-cycle trade-offs of deadlock recovery.
+**Abstract.** We present our completed implementation of `ossim`, a tick-driven C99 operating system simulator integrating CPU scheduling, multi-instance resource synchronization and deadlock detection, demand paging with global replacement, and single-head disk scheduling. Starting from the COMP2040 v2 scaffold, we completed all core policies (SJF, SRTF, preemptive priority, 3-level MLFQ, Section 8.6.2 deadlock detection, LRU, Clock, SSTF, SCAN, C-LOOK) and a deterministic Python workload generator. Because Group 8 has four members, we implemented **two** opt-in theme extensions: **Theme 4 (Stride Scheduling)** for deterministic proportional-share CPU allocation, and **Theme 8 (Deadlock Recovery)** with `least-cpu` and `most-held` victim selection plus an anti-repeat tie-breaker. The simulator compiles cleanly under `-std=c99 -Wall -Wextra -Werror` and passes **148/148** automated tests (including under AddressSanitizer and UndefinedBehaviorSanitizer). Across five reproducible experiments, we quantify I/O-dependent scheduling trade-offs, thrashing (13.95–13.96% CPU utilization at 4 frames and 77.81% at 48 frames), ~78% disk head-movement reductions over FCFS, exact `3:2:1` Stride convergence (0.00 percentage-point error at 30 and 300 ticks vs. 16.67 pp for MLFQ), and the interval-versus-overhead and independent-versus-overlapping-cycle trade-offs of deadlock recovery.
 
 ---
 
@@ -66,7 +66,7 @@ A single head serves one request at a time with seek duration `ceil(moved * seek
 
 ## 3. Theme Extensions
 
-Because Group 8 consists of four students, we extended `ossim` with two independent themes specified in `DESIGN.md`. Both extensions are strictly **opt-in via command-line flags**; omitting `--sched stride` and `--recover` preserves every default behavior and metric output byte-for-byte.
+Because Group 8 consists of four students, we extended `ossim` with two independent themes specified in `DESIGN.md`. Users enable the extensions with `--sched stride` and `--recover`. The legacy regression checks pass with both extensions disabled.
 
 ### 3.1 Theme 4 — Proportional-Share Scheduling (`--sched stride`)
 
@@ -83,7 +83,7 @@ Because Group 8 consists of four students, we extended `ossim` with two independ
 To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride_refresh_floor()` maintains `stride_floor` as the minimum `pass` over all active (`RUNNING` and `READY`) processes and leaves it unchanged while the CPU is idle. In `stride_enqueue(p)`:
 
 - Simultaneous initial arrivals start at `0`.
-- A **new arrival** starts at `stride_floor` (preventing starvation of earlier processes).
+- A **new arrival** starts at `stride_floor` (so late arrivals start at the current virtual time).
 - A **waking process** resumes at `max(saved_pass, stride_floor)` (clamping long sleepers up so they cannot burst ahead, while preserving a higher `saved_pass` so a low-ticket process cannot reset its pass downward via brief sleeps).
 
 ### 3.2 Theme 8 — Deadlock Recovery (`--recover least-cpu|most-held`)
@@ -106,7 +106,7 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 
 ## 4. Validation Against Hand-Computed Cases
 
-`make test` builds `ossim` with `gcc -std=c99 -Wall -Wextra -Werror -O2 -g` and runs `tests/run.sh`. The current suite passed **128 checks** with zero skips and failures. An earlier 102-check suite also passed under `-fsanitize=address,undefined` with zero sanitizer errors.
+`make test` builds `ossim` with `gcc -std=c99 -Wall -Wextra -Werror -O2 -g` and runs `tests/run.sh`. The final suite passed **148 checks** with zero skips and failures in both the standard build and a GCC AddressSanitizer/UndefinedBehaviorSanitizer build on WSL Ubuntu. The sanitizer build used `-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie`.
 
 ### 4.1 Core Simulator Validation
 
@@ -145,7 +145,7 @@ With `workloads/stride_321.txt` (`A=3`, `B=2`, `C=1` tickets, PIDs `1, 2, 3`, `q
 | 4 | `B` (P2) | `(4, 6, 6)` | `(2, 2, 1)` |
 | 5 | `A` (P1) | `(6, 6, 6)` | `(3, 2, 1)` |
 
-`tests/run.sh` verifies (via literal substring matching `grep -qF`) the exact 6-tick Gantt `[0-0] P1 | [1-1] P2 | [2-2] P3 | [3-3] P1 | [4-4] P2 | [5-5] P1 |`, that tick 6 ties and starts cycle 2 with `A`, that CPU totals are `3,2,1` at 6 ticks, `6,4,2` at 12 ticks, and `12,8,4` at 24 ticks with `q=4`. Fourteen additional Stride checks confirm: late arrival starts at `stride_floor`; partial-quantum blocking charges only consumed ticks; waking above floor retains `saved_pass`; waking below floor clamps up to `stride_floor`; `stride_floor` is retained across idle ticks; page-fault kernel ticks do not increment `pass`; higher-PID runner yields on a tie at a quantum boundary; default `tickets=1` compatibility; and parser rejection of `tickets ∈ {0, -3, 1000001, abc}`.
+`tests/run.sh` verifies (via literal substring matching `grep -qF`) the exact 6-tick Gantt `[0-0] P1 | [1-1] P2 | [2-2] P3 | [3-3] P1 | [4-4] P2 | [5-5] P1 |`, that tick 6 ties and starts cycle 2 with `A`, that CPU totals are `3,2,1` at 6 ticks, `6,4,2` at 12 ticks, and `12,8,4` at 24 ticks with `q=4`. The suite also covers late arrivals, wakeups on either side of the floor, idle periods, and charging only consumed CPU ticks when a process blocks or faults. It checks PID tie-breaking at quantum boundaries, legacy workloads with default `tickets=1`, and rejection of `tickets ∈ {0, -3, 1000001, abc}`.
 
 ### 4.3 Theme 8 — Deadlock Recovery Validation
 
@@ -274,7 +274,9 @@ The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 fo
 | 4 | 24 | 30.00 | 10.00 | 3.33 | 2.00 | 0.67 | `(148, 100, 52)` |
 | 10 | 60 | 50.00 | 50.00 | 16.67 | 3.33 | 0.00 | `(150, 100, 50)` |
 
-**Discussion.** At `q=1`, Stride locks onto the target `50% / 33.3% / 16.7%` shares rapidly: its error is `10.00 pp` at tick 5 (only because tick 5 cuts off one tick before `A` finishes the 6-tick `A B C A B A` cycle), drops to `0.00 pp` at tick 30 (`5` complete cycles), stays within `0.33 pp` at tick 100 (bounded by integer rounding: `100/3 ≈ 33.3`), and hits `0.00 pp` again at tick 300 (`150/100/50`). By contrast, **MLFQ** ignores tickets; after initial demotion and periodic 20-tick boosts, all three CPU-bound processes receive equal shares (`1/3` each), locking its error at `|50.0 − 33.33| = 16.67 pp`. Raising the quantum to `q ∈ {2, 4, 10}` stretches the deterministic repeat period to `6q` ticks, magnifying short-run quantization error (at `q=10`, `A` occupies the entire first 10 ticks, yielding `50.00 pp` error), yet every quantum still converges cleanly: `q ∈ {1, 2, 10}` all reach `0.00 pp` at `t=300` (since `6, 12, 60` divide `300`), while `q=4` sits just `0.67 pp` away (`300 = 12 × 24 + 12`, leaving half a cycle of `AAAABBBBCCCC` offset).
+**Discussion.** With a one-tick quantum, Stride repeats the six-tick schedule `A B C A B A`. The maximum absolute share error falls from 10.00 pp at tick 5 to 0.00 pp at ticks 30 and 300, where the cutoff lands on a cycle boundary. At tick 100, the extra four ticks give totals of 50, 33, and 17, for a 0.33 pp error. MLFQ gives each of these CPU-bound processes 100 ticks by tick 300. Its equal shares leave a 16.67 pp error against the ticket targets.
+
+Larger quanta can increase short-run error. At `q=10`, A runs for the first 10 ticks, producing a 50.00 pp error at both early cutoffs. In this workload the cycle has `6q` ticks, so `q=1, 2, 10` reach exact shares at tick 300. With `q=4`, 12 full cycles consume 288 ticks and the final 12 ticks give four more ticks to each process. That yields totals of 148, 100, and 52 and a 0.67 pp error.
 
 ### 5.5 Experiment 5 (Theme 8): Deadlock Recovery — Interval Trade-off, Cutoff, and Policy Comparison
 
@@ -335,7 +337,7 @@ The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 fo
 
 **Limitations and future work.** *(1) Lottery scheduling:* we implemented only deterministic Stride; adding seeded Lottery scheduling would let us empirically contrast stochastic short-run variance against Stride's bounded lag. *(2) Abort vs. rollback:* `kernel_abort()` terminates the victim permanently rather than rolling it back to a saved checkpoint, so cascading work lost during long detection intervals is not modeled. *(3) FIFO waiters vs. Section 8.6.2 detection:* `res_release()` grants resources strictly in FIFO waiter order, whereas Section 8.6.2 checks `Request <= Work` ignoring queue position; head-of-line blocking behind an ungranted larger request can diverge from the idealized safety check. *(4) Scope of detection and memory:* semaphores are not included in deadlock detection, and paging uses global replacement without working-set admission control.
 
-**Conclusion.** We delivered a complete, warning-free, thoroughly verified `ossim` simulator satisfying all core COMP2040 requirements alongside two cleanly integrated, opt-in themes. All 128 automated tests pass (including under ASan/UBSan), and our five reproducible experiments confirm both textbook theory and subtle practical interactions—such as MLFQ's blindness to ticket weights, quantum-driven quantization error in Stride, the check-overhead versus latency trade-off of deadlock detection intervals, and the failure of greedy `least-cpu` on overlapping resource hubs.
+**Conclusion.** All 148 regression checks pass, including under ASan/UBSan. The experiments show that scheduler performance depends on the workload, that a shortage of frames can dominate replacement policy, and that disk request ordering cuts head movement. Stride reached the target 3:2:1 CPU shares at tick 300 in the CPU-bound fixture. In the recovery experiments, longer detection intervals reduced check counts and delayed recovery, while the policy that discarded less CPU depended on the cycle structure.
 
 ---
 
@@ -345,4 +347,4 @@ The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 fo
 2. C. A. Waldspurger and W. E. Weihl, "Stride Scheduling: Deterministic Proportional-Share Resource Management," Technical Memorandum MIT/LCS/TM-528, MIT Laboratory for Computer Science, June 1995.
 3. VinUniversity COMP2040 Teaching Team, *`ossim` Starter Scaffold (v2)* and *Group Project and Suggested Themes Handout*, Fall 2026.
 
-**Acknowledgments.** AI coding assistants were used to assist with implementation drafting, debugging, test expansion, plotting scripts, and report editing in accordance with the course policy. All code, hand computations, experiment scripts, and claims in this report were executed, inspected, and verified by the group members against the live simulator.
+**Acknowledgments.** AI coding assistants were used to assist with implementation drafting, debugging, test expansion, plotting scripts, and report editing in accordance with the course policy. The validation section documents the hand-computed fixtures and automated checks. The experiment scripts reproduce the measurements in Section 5.
