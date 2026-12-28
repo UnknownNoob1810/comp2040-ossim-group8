@@ -210,20 +210,22 @@ python3 tools/plot_experiments.py results results/plots
 
 **Question.** How do page-fault rate and CPU utilization degrade as physical memory shrinks under FIFO, LRU, and Clock?
 
-**Method.** Over seeds `1..10`, we generated 6 processes (`--interarrival 2 --pages 6-10 --locality 0.8 --window 3 --disk-frac 0`, totaling 36–60 virtual pages) and swept `--frames ∈ {4, 6, 8, 12, 16, 24, 32, 48, 64}` under RR `q=3` and `--max-ticks 20000` (270 runs total; all finished).
+**Method.** Over seeds `1..10`, we generated 6 processes (`--interarrival 2 --pages 6-10 --cpu 10-20 --bursts 4-6 --locality 0.9 --window 3 --disk-frac 0`). A workload declares 46.8 pages on average (36–60), touches 43.1 of them and makes about 445 references. In each burst, 90% of the references fall in a window of 3 pages that moves at the next burst, so the six windows together are 18 pages. We swept `--frames ∈ {4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 48}` under RR `q=3` with `--max-ticks 20000` (360 runs; `unfinished_runs` is 0 at every point). We chose these options because the earlier workload had only about 17 references per process: most faults were first touches, and the three policies never differed by more than 3 faults.
 
 ![Page-fault rate and CPU utilization versus physical frames for FIFO, Clock, and LRU.](results/plots/fig2_frames_thrashing.png)
 
 | Frames | Fault Rate (FIFO / Clock / LRU) | Mean Faults (FIFO / Clock / LRU) | CPU Util. % (FIFO / Clock / LRU) | Mean Turnaround (FIFO / Clock / LRU) |
 |---:|---|---|---|---|
-| 4 | 0.89 / 0.89 / 0.89 | 90.30 / 90.20 / 90.30 | 13.26 / 13.26 / 13.26 | 650.67 / 650.53 / 650.93 |
-| 8 | 0.71 / 0.71 / 0.71 | 72.60 / 72.70 / 72.70 | 16.66 / 16.56 / 16.55 | 521.65 / 522.80 / 523.80 |
-| 16 | 0.47 / 0.46 / **0.44** | 47.70 / 47.00 / **45.30** | 25.59 / 25.79 / **26.66** | 341.75 / 335.99 / **317.90** |
-| 24 | 0.37 / 0.37 / **0.36** | 37.20 / 37.50 / **36.50** | 32.46 / 32.17 / **32.91** | 260.28 / 261.52 / **250.68** |
-| 32 | 0.34 / 0.34 / 0.34 | 34.60 / 34.40 / 34.30 | 34.22 / 34.69 / 34.91 | 243.38 / 241.68 / 239.81 |
-| 48–64 | 0.34 / 0.34 / 0.34 | 34.20 / 34.20 / 34.20 | 34.95 / 34.95 / 34.95 | 239.87 / 239.87 / 239.87 |
+| 4 | 0.83 / 0.83 / 0.83 | 371.0 / 370.9 / 370.7 | 13.95 / 13.96 / 13.96 | 2928.5 / 2928.5 / 2927.6 |
+| 10 | 0.63 / 0.63 / 0.62 | 278.3 / 280.1 / 278.0 | 19.06 / 18.93 / 18.99 | 2243.4 / 2261.7 / 2251.7 |
+| 12 | **0.43** / 0.47 / 0.48 | **191.8** / 207.4 / 215.7 | **27.79** / 25.73 / 24.35 | **1496.3** / 1619.8 / 1724.6 |
+| 16 | 0.38 / 0.32 / **0.27** | 170.3 / 140.2 / **121.0** | 30.90 / 36.72 / **43.10** | 1359.3 / 1100.2 / **933.6** |
+| 20 | 0.24 / 0.20 / **0.20** | 106.2 / 91.3 / **88.2** | 48.54 / 55.62 / **56.37** | 834.7 / 713.3 / **699.7** |
+| 48 | 0.10 / 0.10 / 0.10 | 43.1 / 43.1 / 43.1 | 77.81 / 77.81 / 77.81 | 515.6 / 515.6 / 515.6 |
 
-**Discussion.** At `48–64` frames, all three policies plateau identically at `34.20` mean compulsory (cold-start) faults (`fault_rate = 0.34`) and `34.95%` CPU utilization (bounded below 100% by cold-start page-in waits and generic I/O between short bursts). Once memory drops below the combined active working set (`~6 × 3 = 18` frames), capacity faults climb steeply: at `16` frames—the knee where replacement choice matters most—**LRU** achieves the fewest faults (`45.30`) and highest utilization (`26.66%`), **Clock** sits cleanly between LRU and FIFO (`47.00`, `25.79%`), and **FIFO** performs worst (`47.70`, `25.59%`). Below `8` frames, all three collapse identically into thrashing: at `4` frames, the fault rate hits `89%`, CPU utilization drops **2.6×** to `13.26%`, and turnaround balloons from `239.87` to `~651` ticks—confirming that once total working sets exceed RAM, no global eviction heuristic can substitute for adequate frames or load control.
+**Discussion.** At 48 frames every page a workload touches fits in memory, and the three policies give the same 43.1 faults, which is exactly the number of distinct pages touched: all of them are first-touch faults. CPU utilization is then 77.81%; the rest is time spent waiting for those first page-ins. Utilization falls fast below 24 frames (about 61–68% at 24, 49–56% at 20, 24–28% at 12), and at 10 frames or fewer it stays between 14% and 19% while the fault rate is above 60%: the system thrashes. The knee is a little above the 18 pages of combined locality, because the windows move at every burst and 10% of the references fall outside them.
+
+The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 for FIFO (29% fewer) and 43.10% utilization against 30.90%. **Clock** is in between (140.2 faults, 36.72%): it keeps only one reference bit per frame, and when every bit is set the hand clears them all and falls back to FIFO order. At 12 frames the order is reversed and **FIFO beats LRU** (191.8 against 215.7 faults, Clock 207.4). Twelve frames are fewer than the 18 pages the six processes use together. The processes take turns on the CPU, so the page that global LRU finds least recently used tends to belong to the process that will run again next, and LRU evicts what is about to be needed. Two quick checks support this (they are not part of the 360 runs): with the same options and a single process, LRU is never worse than FIFO (2, 3 and 4 frames give 33, 17, 13 faults against 33, 20, 13), and under FCFS scheduling the reversal at 12 frames remains (217 against 190), so it does not come from the RR quantum. At 10 frames or fewer the three policies are equal again: memory cannot hold even a few processes' windows, almost every page is evicted before its process runs again, and the choice of victim no longer matters. Replacement policy only helps in the middle range; below it, only more frames or load control can stop thrashing.
 
 ### 5.3 Experiment 3 (Core): Disk Scheduling under Random vs. Localized Requests
 
