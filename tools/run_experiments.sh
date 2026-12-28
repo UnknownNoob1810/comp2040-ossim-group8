@@ -112,6 +112,27 @@ exp_disk() {
     done
     mean "$raw" 2 > "$OUT/disk_mean.csv"
     echo "disk:   $raw, $OUT/disk_mean.csv"
+
+    # Same workloads with 1, 2, 5 and 20 processes. The local pattern is
+    # local per process (each one has a home cylinder), so it should help
+    # only while few processes share the disk. Divide head_movement by
+    # disk_requests in disk_procs_mean.csv to compare per request.
+    raw="$OUT/disk_procs.csv"
+    echo "pattern,procs,disk,seed,$METRICS" > "$raw"
+    for pattern in random local; do
+        for n in 1 2 5 20; do
+            for seed in $SEEDS; do
+                w="$TMP/diskp_${pattern}_${n}_$seed.txt"
+                $GEN --seed "$seed" --procs "$n" --interarrival 1 --bursts 4-6 --cpu 1-3 \
+                     --disk-frac 1 --disk-pattern "$pattern" --disk-spread 15 --no-refs > "$w"
+                for d in fcfs sstf scan clook; do
+                    echo "$pattern,$n,$d,$seed,$(metrics "$w" --no-paging --sched fcfs --disk "$d")" >> "$raw"
+                done
+            done
+        done
+    done
+    mean "$raw" 3 > "$OUT/disk_procs_mean.csv"
+    echo "disk:   $raw, $OUT/disk_procs_mean.csv"
 }
 
 # --- sched: six CPU schedulers under growing I/O intensity -----------------
