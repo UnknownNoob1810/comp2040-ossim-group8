@@ -311,6 +311,37 @@ check "MLFQ: average response = 0.00" \
 check "MLFQ: average turnaround = 23.17" \
       "$BIN workloads/arrivals.txt --sched mlfq --quantum 2 --no-paging" "avg_turnaround=23.17"
 
+
+# --- final: hand-computed scheduling tie cases ------------------------------
+# 4 CPU-only processes with equal bursts and priorities.
+# Expected values calculated independently with quantum=2.
+
+TIES="$BIN workloads/sched_ties.txt --quantum 2 --no-paging"
+
+# SJF
+check "Ties SJF: average waiting = 5.00 (hand-computed)" \
+      "$TIES --sched sjf" "avg_waiting=5.00"
+check "Ties SJF: average response = 5.00 (hand-computed)" \
+      "$TIES --sched sjf" "avg_response=5.00"
+check "Ties SJF: average turnaround = 9.00 (hand-computed)" \
+      "$TIES --sched sjf" "avg_turnaround=9.00"
+
+# SRTF
+check "Ties SRTF: average waiting = 4.25 (hand-computed)" \
+      "$TIES --sched srtf" "avg_waiting=4.25"
+check "Ties SRTF: average response = 1.75 (hand-computed)" \
+      "$TIES --sched srtf" "avg_response=1.75"
+check "Ties SRTF: average turnaround = 8.25 (hand-computed)" \
+      "$TIES --sched srtf" "avg_turnaround=8.25"
+
+# PRIO
+check "Ties PRIO: average waiting = 4.75 (hand-computed)" \
+      "$TIES --sched prio" "avg_waiting=4.75"
+check "Ties PRIO: average response = 0.75 (hand-computed)" \
+      "$TIES --sched prio" "avg_response=0.75"
+check "Ties PRIO: average turnaround = 8.75 (hand-computed)" \
+      "$TIES --sched prio" "avg_turnaround=8.75"
+
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
