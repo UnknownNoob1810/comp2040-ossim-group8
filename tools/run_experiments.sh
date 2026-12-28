@@ -169,10 +169,13 @@ exp_frames() {
     echo "frames,replace,seed,$METRICS" > "$raw"
     for seed in $SEEDS; do
         w="$TMP/frames_$seed.txt"
-        # 6 processes with 6-10 pages each (36-60 pages in all) and good
-        # locality: a window of 3 pages, 80% of the references.
+        # 6 processes with 6-10 pages each (36-60 pages in all). Each burst is
+        # 10-20 references and a process has 4-6 bursts (about 75 references),
+        # so most faults are not first touches and the policies can differ.
+        # 90% of the references fall in a window of 3 pages that moves at each
+        # burst: the 6 windows together are 18 pages.
         $GEN --seed "$seed" --procs 6 --interarrival 2 --pages 6-10 \
-             --locality 0.8 --window 3 --disk-frac 0 > "$w"
+             --cpu 10-20 --bursts 4-6 --locality 0.9 --window 3 --disk-frac 0 > "$w"
         # More points between 8 and 24 frames, where the fault rate drops
         # fastest. 48 frames already hold every page, so 64 adds nothing.
         for f in 4 6 8 10 12 14 16 18 20 24 32 48; do
