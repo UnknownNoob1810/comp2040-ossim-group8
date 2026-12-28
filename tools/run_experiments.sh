@@ -112,6 +112,27 @@ exp_disk() {
     done
     mean "$raw" 2 > "$OUT/disk_mean.csv"
     echo "disk:   $raw, $OUT/disk_mean.csv"
+
+    # Same workloads with 1, 2, 5 and 20 processes. The local pattern is
+    # local per process (each one has a home cylinder), so it should help
+    # only while few processes share the disk. Divide head_movement by
+    # disk_requests in disk_procs_mean.csv to compare per request.
+    raw="$OUT/disk_procs.csv"
+    echo "pattern,procs,disk,seed,$METRICS" > "$raw"
+    for pattern in random local; do
+        for n in 1 2 5 20; do
+            for seed in $SEEDS; do
+                w="$TMP/diskp_${pattern}_${n}_$seed.txt"
+                $GEN --seed "$seed" --procs "$n" --interarrival 1 --bursts 4-6 --cpu 1-3 \
+                     --disk-frac 1 --disk-pattern "$pattern" --disk-spread 15 --no-refs > "$w"
+                for d in fcfs sstf scan clook; do
+                    echo "$pattern,$n,$d,$seed,$(metrics "$w" --no-paging --sched fcfs --disk "$d")" >> "$raw"
+                done
+            done
+        done
+    done
+    mean "$raw" 3 > "$OUT/disk_procs_mean.csv"
+    echo "disk:   $raw, $OUT/disk_procs_mean.csv"
 }
 
 # --- sched: six CPU schedulers under growing I/O intensity -----------------
@@ -169,11 +190,16 @@ exp_frames() {
     echo "frames,replace,seed,$METRICS" > "$raw"
     for seed in $SEEDS; do
         w="$TMP/frames_$seed.txt"
-        # 6 processes with 6-10 pages each (36-60 pages in all) and good
-        # locality: a window of 3 pages, 80% of the references.
+        # 6 processes with 6-10 pages each (36-60 pages in all). Each burst is
+        # 10-20 references and a process has 4-6 bursts (about 75 references),
+        # so most faults are not first touches and the policies can differ.
+        # 90% of the references fall in a window of 3 pages that moves at each
+        # burst: the 6 windows together are 18 pages.
         $GEN --seed "$seed" --procs 6 --interarrival 2 --pages 6-10 \
-             --locality 0.8 --window 3 --disk-frac 0 > "$w"
-        for f in 4 6 8 12 16 24 32 48 64; do
+             --cpu 10-20 --bursts 4-6 --locality 0.9 --window 3 --disk-frac 0 > "$w"
+        # More points between 8 and 24 frames, where the fault rate drops
+        # fastest. 48 frames already hold every page, so 64 adds nothing.
+        for f in 4 6 8 10 12 14 16 18 20 24 32 48; do
             for r in fifo lru clock; do
                 # A thrashing run can livelock; --max-ticks stops it and the
                 # run then counts as unfinished in frames_mean.csv.

@@ -353,6 +353,14 @@ check "Paging: Clock, 3 frames -> 14 faults (hand-computed)" \
 check "Paging: Clock, 4 frames -> 8 faults (second chance and wrap)" \
       "$BIN workloads/clock4.txt --frames 4 --replace clock" "page_faults=8"
 
+# The textbook string with 4 frames, counted by hand (first loads included):
+#   FIFO evicts 7 0 1 2 3 4 at refs 3 4 0 1 2 7          -> 4 + 6 = 10 faults
+#   LRU  evicts 7 1 4 3     at refs 3 4 1 7              -> 4 + 4 =  8 faults
+check "Paging: FIFO, 4 frames -> 10 faults (hand-computed)" \
+      "$BIN workloads/paging_p1.txt --frames 4 --replace fifo" "page_faults=10"
+check "Paging: LRU, 4 frames -> 8 faults (hand-computed)" \
+      "$BIN workloads/paging_p1.txt --frames 4 --replace lru" "page_faults=8"
+
 # Belady's anomaly (Sec. 10.4.2): FIFO gets MORE faults with 4 frames than
 # with 3 on 1,2,3,4,1,2,5,1,2,3,4,5. LRU is a stack algorithm and cannot.
 check "Belady: FIFO, 3 frames -> 9 faults" \

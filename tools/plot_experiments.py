@@ -132,13 +132,19 @@ def plot_frames(indir, outdir):
             y = [fval(idx[(p, f)][col]) * scale for f in frames]
             ax.plot(frames, y, marker=markers[p], color=colors[p], linewidth=1.8,
                     markersize=5, label=labels[p])
+        # Every measured point keeps a tick; only some get a label, because
+        # the points between 8 and 24 are too close for all the numbers.
         ax.set_xticks(frames)
+        ax.set_xticklabels([str(f) if f in (4, 8, 12, 16, 20, 24, 32, 48) else ""
+                            for f in frames])
         ax.set_xlabel("Physical frames")
         ax.set_ylabel(ylabel)
         ax.set_title(title)
         ax.set_ylim(bottom=0)
+    # Both panels are percentages. Utilization reaches about 78% with the
+    # longer reference strings, so the old limit of 42% cut the curves.
     axes[0].set_ylim(0, 100)
-    axes[1].set_ylim(0, 42)
+    axes[1].set_ylim(0, 100)
     axes[0].legend(loc="upper right")
     axes[1].legend(loc="lower right")
     fig.tight_layout(w_pad=2.0)
