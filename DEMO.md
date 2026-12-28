@@ -10,9 +10,8 @@ Use screenshots of simulator output in the 12-minute presentation. Keep a built 
 |---|---|---:|---|
 | 0:00–3:00 | Lai Duc Minh | 1–4 | Objectives and themes, architecture and tick loop, CPU scheduling and quantum |
 | 3:00–6:00 | Nguyen Cong Nam | 5–7 | Hand checks and method, frame counts and thrashing, disk scheduling |
-| 6:00–8:15 | Pham Tuan Hung | 8–9 | Stride dispatch and pass, Stride versus MLFQ |
-| 8:15–11:15 | Trinh To Thao Nhi | 10–12 | Deadlock detection and recovery, delay and discarded CPU, choice of victim |
-| 11:15–12:00 | Pham Tuan Hung | 13 | Conclusions and limitations |
+| 6:00–9:00 | Trinh To Thao Nhi | 8–10 | Deadlock detection and recovery, delay and discarded CPU, choice of victim |
+| 9:00–12:00 | Pham Tuan Hung | 11–13 | Stride dispatch and pass, Stride versus MLFQ, conclusions and limitations |
 
 Allow three minutes for Q&A and one minute for transition. All members should review the Q&A below.
 
