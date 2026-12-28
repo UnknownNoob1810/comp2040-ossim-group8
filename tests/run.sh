@@ -403,7 +403,7 @@ check "MLFQ: average turnaround = 23.17" \
 
 
 # --- final: hand-computed scheduling tie cases ------------------------------
-# 4 CPU-only processes with equal bursts and priorities.
+# 4 CPU-only processes; P2 and P3 have the same burst and priority.
 # Expected values calculated independently with quantum=2.
 
 TIES="$BIN workloads/sched_ties.txt --quantum 2 --no-paging"
