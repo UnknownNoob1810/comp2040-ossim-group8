@@ -135,7 +135,7 @@ python3 gen/gen_workload.py --help
 `tools/run_experiments.sh` runs the core experiments over 10 seeds and writes
 CSV files to `results/` (one row per run, and `<exp>_mean.csv` averaged over
 the seeds):
-| `quantum` | RR and MLFQ with q = 1, 2, 4, 8, 16; context switches and response time |
+
 
 ```
 make
@@ -150,6 +150,9 @@ SEEDS="1 2 3" sh tools/run_experiments.sh sched
 | `frames` | page-fault rate and CPU utilization, onset of thrashing | number of frames, FIFO/LRU/Clock |
 | `stride` | cumulative CPU share convergence on tickets 3:2:1 (Theme 4) | Stride vs MLFQ, quantum 1..10, cutoffs 5..300 |
 | `recovery` | recovery delay and CPU work discarded (Theme 8) | detection interval, victim policy |
+| `quantum` | RR and MLFQ with q = 1, 2, 4, 8, 16; context switches and response time |
+
+
 
 ## Extra disk tests
 
