@@ -119,7 +119,6 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 | CPU ties (SRTF) | `sched_ties.txt`, `q=2`, `--no-paging` | W=4.25; R=1.75; TA=8.25 | Exact match | PASS |
 | CPU ties (PRIO) | `sched_ties.txt`, `q=2`, `--no-paging` | W=4.75; R=0.75; TA=8.75 | Exact match | PASS |
 | Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
-| Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
 | Paging (Sec. 10.4) | `paging_p1.txt` (FIFO/LRU), `paging_clock.txt`, 3 frames; `paging_p1.txt` (FIFO/LRU), 4 frames | 15 / 12 / 14 page faults; 10 / 8 (hand-computed) | 15 / 12 / 14; 10 / 8 | PASS |
 | Belady's Anomaly | `paging_belady.txt`, 3 vs. 4 frames | FIFO `9 → 10`; LRU `10 → 8` | Exact match | PASS |
 | Disk (Sec. 11.2) | `disk_textbook.txt`, head 53 (FCFS/SSTF/SCAN↓/C-LOOK↑) | 640 / 236 / 236 / 322 cylinders | Exact match | PASS |
@@ -127,7 +126,7 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 | Disk (dynamic) | `disk_staggered.txt`; `disk_starvation.txt` | 185/130/318/160; far req t=45 (SSTF) vs 10/20 | Exact match | PASS |
 | Generator | `gen_workload.py --seed 7 --procs 8` | Identical output, both runs exit 0, `8/8` finish | Exact match | PASS |
 
-The `sched_ties.txt` workload tests equal CPU bursts and priorities.
+In `sched_ties.txt`, P2 and P3 have the same CPU burst and priority.
 All nine hand-computed scheduling averages match `ossim`. SRTF
 preempts only for strictly shorter remaining time, while PRIO
 rotates equal-priority processes using quantum 2.
@@ -228,7 +227,7 @@ python3 tools/plot_experiments.py results results/plots
 
 **Discussion.** At 48 frames every page a workload touches fits in memory, and the three policies give the same 43.1 faults, which is exactly the number of distinct pages touched: all of them are first-touch faults. CPU utilization is then 77.81%; the rest is time spent waiting for those first page-ins. Utilization falls fast below 24 frames (about 61–68% at 24, 49–56% at 20, 24–28% at 12), and at 10 frames or fewer it stays between 14% and 19% while the fault rate is above 60%: the system thrashes. The knee is a little above the 18 pages of combined locality, because the windows move at every burst and 10% of the references fall outside them.
 
-The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 for FIFO (29% fewer) and 43.10% utilization against 30.90%. **Clock** is in between (140.2 faults, 36.72%): it keeps only one reference bit per frame, and when every bit is set the hand clears them all and falls back to FIFO order. At 12 frames the order is reversed and **FIFO beats LRU** (191.8 against 215.7 faults, Clock 207.4). Twelve frames are fewer than the 18 pages the six processes use together. The processes take turns on the CPU, so the page that global LRU finds least recently used tends to belong to the process that will run again next, and LRU evicts what is about to be needed. Two quick checks support this (they are not part of the 360 runs): with the same options and a single process, LRU is never worse than FIFO (2, 3 and 4 frames give 33, 17, 13 faults against 33, 20, 13), and under FCFS scheduling the reversal at 12 frames remains (217 against 190), so it does not come from the RR quantum. At 10 frames or fewer the three policies are equal again: memory cannot hold even a few processes' windows, almost every page is evicted before its process runs again, and the choice of victim no longer matters. Replacement policy only helps in the middle range; below it, only more frames or load control can stop thrashing.
+The policies differ most at 16 frames: **LRU** has 121.0 faults against 170.3 for FIFO (29% fewer) and 43.10% utilization against 30.90%. **Clock** is in between (140.2 faults, 36.72%): it keeps only one reference bit per frame, and when every bit is set the hand clears them all and falls back to FIFO order. At 12 frames the order is reversed and **FIFO beats LRU** (191.8 against 215.7 faults, Clock 207.4). Twelve frames are fewer than the 18 pages the six processes use together. The processes take turns on the CPU, so the page that global LRU finds least recently used tends to belong to the process that will run again next, and LRU evicts what is about to be needed. Two quick checks support this (they are not part of the 360 runs): with the same options and a single process, LRU is never worse than FIFO (2, 3 and 4 frames give 33, 17, 13 faults against 34, 21, 14), and under FCFS scheduling the reversal at 12 frames remains (217 against 191), so it does not come from the RR quantum. At 10 frames or fewer the three policies are equal again: memory cannot hold even a few processes' windows, almost every page is evicted before its process runs again, and the choice of victim no longer matters. Replacement policy only helps in the middle range; below it, only more frames or load control can stop thrashing.
 
 ### 5.3 Experiment 3 (Core): Disk Scheduling under Random vs. Localized Requests
 
