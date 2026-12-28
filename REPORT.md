@@ -117,7 +117,7 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 | CPU ties (PRIO) | `sched_ties.txt`, `q=2`, `--no-paging` | W=4.75; R=0.75; TA=8.75 | Exact match | PASS |
 | Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
 | Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
-| Paging (Sec. 10.4) | `paging_p1.txt` (FIFO/LRU), `paging_clock.txt`, 3 frames | 15 / 12 / 14 page faults | 15 / 12 / 14 | PASS |
+| Paging (Sec. 10.4) | `paging_p1.txt` (FIFO/LRU), `paging_clock.txt`, 3 frames; `paging_p1.txt` (FIFO/LRU), 4 frames | 15 / 12 / 14 page faults; 10 / 8 (hand-computed) | 15 / 12 / 14; 10 / 8 | PASS |
 | Belady's Anomaly | `paging_belady.txt`, 3 vs. 4 frames | FIFO `9 → 10`; LRU `10 → 8` | Exact match | PASS |
 | Disk (Sec. 11.2) | `disk_textbook.txt`, head 53 (FCFS/SSTF/SCAN↓/C-LOOK↑) | 640 / 236 / 236 / 322 cylinders | Exact match | PASS |
 | Disk (reverse/edge) | SCAN↑, C-LOOK↓; edge starts 199↑, 0↓, C-LOOK 0↓ | 331, 326; 185, 183, 352 | Exact match | PASS |
