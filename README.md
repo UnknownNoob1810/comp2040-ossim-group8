@@ -135,6 +135,7 @@ python3 gen/gen_workload.py --help
 `tools/run_experiments.sh` runs the core experiments over 10 seeds and writes
 CSV files to `results/` (one row per run, and `<exp>_mean.csv` averaged over
 the seeds):
+| `quantum` | RR and MLFQ with q = 1, 2, 4, 8, 16; context switches and response time |
 
 ```
 make
