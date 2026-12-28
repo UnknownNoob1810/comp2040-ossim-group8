@@ -149,7 +149,7 @@ With `workloads/stride_321.txt` (`A=3`, `B=2`, `C=1` tickets, PIDs `1, 2, 3`, `q
 
 ### 4.3 Theme 8 — Deadlock Recovery Validation
 
-Textbook Section 8.6.2 (`workloads/deadlock_8_6_2.txt`, resources `A=7, B=2, C=6`, `Available = (0,0,0)` after initial acquisitions, mapping `P0..P4 ↔ PID 1..5`; because `ossim` blocks on one resource at a time, `P1` requests `A 2` then `C 2`, yielding the same deadlocked set):
+Section 8.6.2 (`workloads/deadlock_8_6_2.txt`, resources `A=7, B=2, C=6`, `Available = (0,0,0)` after initial acquisitions, mapping `P0..P4 ↔ PID 1..5`; because `ossim` blocks on one resource at a time, `P1` requests `A 2` then `C 2`, yielding the same deadlocked set):
 
 | Case / Workload | Policy | Victim(s) | Released / Discarded CPU | Outcome |
 |---|---|---|---|---|
