@@ -1,0 +1,39 @@
+# HAND-COMPUTED SCHEDULES (quantum=2, paging disabled)
+#
+# SJF:
+# [0-5] P1 | [6-7] P4 | [8-11] P2 | [12-15] P3
+# Average waiting=5.00, response=5.00, turnaround=9.00
+#
+# SRTF:
+# [0-0] P1 | [1-4] P2 | [5-6] P4 |
+# [7-10] P3 | [11-15] P1
+# Average waiting=4.25, response=1.75, turnaround=8.25
+#
+# PRIO:
+# [0-0] P1 | [1-2] P2 | [3-4] P4 |
+# [5-6] P3 | [7-8] P2 | [9-10] P3 | [11-15] P1
+# Average waiting=4.75, response=0.75, turnaround=8.75
+#
+# SRTF does not preempt P2 when P3 arrives because
+# P2 has only 3 ticks remaining, while P3 needs 4.
+# PRIO rotates P2 and P3 with quantum=2 at priority 2.
+# Scheduling tie-case workload
+# Four processes with equal CPU bursts and equal priorities.
+# Used to verify SJF, SRTF, and PRIO with quantum 2.
+# Run with --no-paging.
+
+process P1 arrive=0 prio=3 pages=1
+    cpu 6
+end
+
+process P2 arrive=1 prio=2 pages=1
+    cpu 4
+end
+
+process P3 arrive=2 prio=2 pages=1
+    cpu 4
+end
+
+process P4 arrive=3 prio=1 pages=1
+    cpu 2
+end
