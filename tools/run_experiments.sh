@@ -173,7 +173,9 @@ exp_frames() {
         # locality: a window of 3 pages, 80% of the references.
         $GEN --seed "$seed" --procs 6 --interarrival 2 --pages 6-10 \
              --locality 0.8 --window 3 --disk-frac 0 > "$w"
-        for f in 4 6 8 12 16 24 32 48 64; do
+        # More points between 8 and 24 frames, where the fault rate drops
+        # fastest. 48 frames already hold every page, so 64 adds nothing.
+        for f in 4 6 8 10 12 14 16 18 20 24 32 48; do
             for r in fifo lru clock; do
                 # A thrashing run can livelock; --max-ticks stops it and the
                 # run then counts as unfinished in frames_mean.csv.
