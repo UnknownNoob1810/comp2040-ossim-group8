@@ -9,9 +9,9 @@
 | `[Full Name]` | `PTHung-s` | `[ID]` | Design note, workload parser/test fixes, **Theme 4 (Stride Scheduling)**, experiments & report |
 | Nhi Trinh | `nyla111` | `[ID]` | CP1 polish, LRU/Clock, deadlock fixtures, **Theme 8 (Deadlock Recovery)** |
 | Nguyen Cong Nam | `NguyenCongNam1405` | `[ID]` | Disk scheduling (SSTF/SCAN/C-LOOK), workload generator, core experiment runner |
-| `[Full Name]` | `UnknownNoob1810` | `[ID]` | CP1 CPU schedulers & deadlock detection, repository integration & final verification |
+| Lai Duc Minh | `UnknownNoob1810` | V202301105 | CP1 CPU schedulers & deadlock detection, repository integration & final verification |
 
-**Abstract.** We present our completed implementation of `ossim`, a tick-driven C99 operating system simulator integrating CPU scheduling, multi-instance resource synchronization and deadlock detection, demand paging with global replacement, and single-head disk scheduling. Starting from the COMP2040 v2 scaffold, we completed all core policies (SJF, SRTF, preemptive priority, 3-level MLFQ, Section 8.6.2 deadlock detection, LRU, Clock, SSTF, SCAN, C-LOOK) and a deterministic Python workload generator. Because Group 8 has four members, we implemented **two** opt-in theme extensions: **Theme 4 (Stride Scheduling)** for deterministic proportional-share CPU allocation, and **Theme 8 (Deadlock Recovery)** with `least-cpu` and `most-held` victim selection plus an anti-repeat tie-breaker. The simulator compiles cleanly under `-std=c99 -Wall -Wextra -Werror` and passes **102/102** automated tests (including under AddressSanitizer and UndefinedBehaviorSanitizer). Across five reproducible experiments, we quantify I/O-dependent scheduling trade-offs, thrashing collapse (13.26% vs. 34.95% CPU utilization), ~78% disk head-movement reductions over FCFS, exact `3:2:1` Stride convergence (0.00 percentage-point error at 30 and 300 ticks vs. 16.67 pp for MLFQ), and the interval-versus-overhead and independent-versus-overlapping-cycle trade-offs of deadlock recovery.
+**Abstract.** We present our completed implementation of `ossim`, a tick-driven C99 operating system simulator integrating CPU scheduling, multi-instance resource synchronization and deadlock detection, demand paging with global replacement, and single-head disk scheduling. Starting from the COMP2040 v2 scaffold, we completed all core policies (SJF, SRTF, preemptive priority, 3-level MLFQ, Section 8.6.2 deadlock detection, LRU, Clock, SSTF, SCAN, C-LOOK) and a deterministic Python workload generator. Because Group 8 has four members, we implemented **two** opt-in theme extensions: **Theme 4 (Stride Scheduling)** for deterministic proportional-share CPU allocation, and **Theme 8 (Deadlock Recovery)** with `least-cpu` and `most-held` victim selection plus an anti-repeat tie-breaker. The simulator compiles cleanly under `-std=c99 -Wall -Wextra -Werror` and passes **128/128** automated tests (including under AddressSanitizer and UndefinedBehaviorSanitizer). Across five reproducible experiments, we quantify I/O-dependent scheduling trade-offs, thrashing collapse (13.26% vs. 34.95% CPU utilization), ~78% disk head-movement reductions over FCFS, exact `3:2:1` Stride convergence (0.00 percentage-point error at 30 and 300 ticks vs. 16.67 pp for MLFQ), and the interval-versus-overhead and independent-versus-overlapping-cycle trade-offs of deadlock recovery.
 
 ---
 
@@ -103,7 +103,7 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 
 ## 4. Validation Against Hand-Computed Cases
 
-`make test` builds `ossim` with `gcc -std=c99 -Wall -Wextra -Werror -O2 -g` and runs `tests/run.sh`. The current suite passed **119 checks** with zero skips and failures. An earlier 102-check suite also passed under `-fsanitize=address,undefined` with zero sanitizer errors.
+`make test` builds `ossim` with `gcc -std=c99 -Wall -Wextra -Werror -O2 -g` and runs `tests/run.sh`. The current suite passed **128 checks** with zero skips and failures. An earlier 102-check suite also passed under `-fsanitize=address,undefined` with zero sanitizer errors.
 
 ### 4.1 Core Simulator Validation
 
@@ -112,6 +112,10 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 | CPU (baseline) | `basic.txt`, FCFS / RR `q=4` | `avg_waiting` 17.00 / 5.67, `ctx=4` | 17.00 / 5.67, `4` | PASS |
 | CPU (SJF / SRTF) | `arrivals.txt`, `q=2`, `--no-paging` | wait 10.00 / 9.83; resp 9.00 / 9.00; TA 17.83 / 17.67 | Exact match | PASS |
 | CPU (PRIO / MLFQ) | `arrivals.txt`, `q=2`, `--no-paging` | wait 12.83 / 15.33; resp 8.33 / 0.00; TA 20.67 / 23.17 | Exact match | PASS |
+| CPU ties (SJF) | `sched_ties.txt`, `q=2`, `--no-paging` | W=5.00; R=5.00; TA=9.00 | Exact match | PASS |
+| CPU ties (SRTF) | `sched_ties.txt`, `q=2`, `--no-paging` | W=4.25; R=1.75; TA=8.25 | Exact match | PASS |
+| CPU ties (PRIO) | `sched_ties.txt`, `q=2`, `--no-paging` | W=4.75; R=0.75; TA=8.75 | Exact match | PASS |
+| Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
 | Sync & Deadlock | `producer_consumer.txt` (all 7 scheds), `deadlock.txt` | `2/2` done; `pids: 1 2`, `1/3` done | Exact match | PASS |
 | Paging (Sec. 10.4) | `paging_p1.txt` (FIFO/LRU), `paging_clock.txt`, 3 frames | 15 / 12 / 14 page faults | 15 / 12 / 14 | PASS |
 | Belady's Anomaly | `paging_belady.txt`, 3 vs. 4 frames | FIFO `9 → 10`; LRU `10 → 8` | Exact match | PASS |
@@ -119,6 +123,11 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 | Disk (reverse/edge) | SCAN↑, C-LOOK↓; edge starts 199↑, 0↓, C-LOOK 0↓ | 331, 326; 185, 183, 352 | Exact match | PASS |
 | Disk (dynamic) | `disk_staggered.txt`; `disk_starvation.txt` | 185/130/318/160; far req t=45 (SSTF) vs 10/20 | Exact match | PASS |
 | Generator | `gen_workload.py --seed 7 --procs 8` | Identical output, both runs exit 0, `8/8` finish | Exact match | PASS |
+
+The `sched_ties.txt` workload tests equal CPU bursts and priorities.
+All nine hand-computed scheduling averages match `ossim`. SRTF
+preempts only for strictly shorter remaining time, while PRIO
+rotates equal-priority processes using quantum 2.
 
 ### 4.2 Theme 4 — Stride Scheduling Validation
 
@@ -178,6 +187,24 @@ python3 tools/plot_experiments.py results results/plots
 | `10-30` | 99.13 / 14.16 | 102.66 / 5.24 | 76.48 / 21.56 | **74.80** / 19.10 | 78.94 / 27.79 | 101.22 / **2.14** |
 
 **Discussion.** As I/O lengthens, more processes overlap in `WAITING` rather than competing in `READY`, so both waiting and response times fall across every scheduler. **MLFQ** delivers the lowest response time in all four regimes (`3.58 → 2.14` ticks, 2× better than RR and >10× better than PRIO) because new arrivals immediately preempt lower-level queues at level `0`. Conversely, **SRTF** and **SJF** strongly reduce average waiting time (`74.80` and `76.48` at `10-30` vs. `102.66` for RR) by draining short bursts first. Interestingly, **PRIO** achieves the lowest waiting time at light-to-moderate I/O (`109.02` at `1-2`) because finishing high-priority subsets shrinks queue depth early, but it suffers the worst response time (`52.33` ticks) and lowest CPU utilization at `10-30` (`85.36%` vs. `97.64%` for FCFS) because lower-priority jobs stall behind high-priority ones until late in the run.
+
+
+
+#### Effect of the Time Quantum
+
+**Question.** How does quantum size affect context switches and response time for RR and MLFQ?
+
+**Method.** We tested RR and MLFQ with q = 1, 2, 4, 8, 16 over ten seeded workloads (10 processes, CPU bursts 2–10, I/O 2–6, paging disabled). All 100 runs finished.
+
+| q | RR switches | RR response | MLFQ switches | MLFQ response |
+|---:|---:|---:|---:|---:|
+| 1 | 236.80 | 3.38 | 177.00 | 0.77 |
+| 2 | 128.40 | 6.67 | 116.80 | 3.27 |
+| 4 | 75.50 | 12.11 | 69.90 | 10.11 |
+| 8 | 48.80 | 19.07 | 44.90 | 19.53 |
+| 16 | 40.50 | 20.39 | 40.50 | 20.39 |
+
+**Discussion.** Larger quanta reduced context switches but increased response time. RR switches fell from 236.80 to 40.50, while response time rose from 3.38 to 20.39 ticks. MLFQ followed a similar trend. At q=16, both policies converged because CPU bursts were at most 10 ticks. Context switches have no explicit time cost in `ossim`.
 
 ### 5.2 Experiment 2 (Core): Page Replacement and Onset of Thrashing
 
@@ -303,7 +330,7 @@ python3 tools/plot_experiments.py results results/plots
 
 **Limitations and future work.** *(1) Lottery scheduling:* we implemented only deterministic Stride; adding seeded Lottery scheduling would let us empirically contrast stochastic short-run variance against Stride's bounded lag. *(2) Abort vs. rollback:* `kernel_abort()` terminates the victim permanently rather than rolling it back to a saved checkpoint, so cascading work lost during long detection intervals is not modeled. *(3) FIFO waiters vs. Section 8.6.2 detection:* `res_release()` grants resources strictly in FIFO waiter order, whereas Section 8.6.2 checks `Request <= Work` ignoring queue position; head-of-line blocking behind an ungranted larger request can diverge from the idealized safety check. *(4) Scope of detection and memory:* semaphores are not included in deadlock detection, and paging uses global replacement without working-set admission control.
 
-**Conclusion.** We delivered a complete, warning-free, thoroughly verified `ossim` simulator satisfying all core COMP2040 requirements alongside two cleanly integrated, opt-in themes. All 102 automated tests pass (including under ASan/UBSan), and our five reproducible experiments confirm both textbook theory and subtle practical interactions—such as MLFQ's blindness to ticket weights, quantum-driven quantization error in Stride, the check-overhead versus latency trade-off of deadlock detection intervals, and the failure of greedy `least-cpu` on overlapping resource hubs.
+**Conclusion.** We delivered a complete, warning-free, thoroughly verified `ossim` simulator satisfying all core COMP2040 requirements alongside two cleanly integrated, opt-in themes. All 128 automated tests pass (including under ASan/UBSan), and our five reproducible experiments confirm both textbook theory and subtle practical interactions—such as MLFQ's blindness to ticket weights, quantum-driven quantization error in Stride, the check-overhead versus latency trade-off of deadlock detection intervals, and the failure of greedy `least-cpu` on overlapping resource hubs.
 
 ---
 
