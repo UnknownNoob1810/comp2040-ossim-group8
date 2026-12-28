@@ -6,9 +6,9 @@
 
 | Member | GitHub | Student ID | Primary Responsibilities |
 |---|---|---|---|
-| `[Full Name]` | `PTHung-s` | `[ID]` | Design note, workload parser/test fixes, **Theme 4 (Stride Scheduling)**, experiments & report |
-| Nhi Trinh | `nyla111` | `[ID]` | CP1 polish, LRU/Clock, deadlock fixtures, **Theme 8 (Deadlock Recovery)** |
-| Nguyen Cong Nam | `NguyenCongNam1405` | `[ID]` | Disk scheduling (SSTF/SCAN/C-LOOK), workload generator, core experiment runner |
+| Pham Tuan Hung | `PTHung-s` | V202401414 | Design note, workload parser/test fixes, **Theme 4 (Stride Scheduling)**, experiments & report |
+| Trinh To Thao Nhi | `nyla111` | V202301136 | CP1 polish, LRU/Clock, deadlock fixtures, **Theme 8 (Deadlock Recovery)** |
+| Nguyen Cong Nam | `NguyenCongNam1405` | V202301144 | Disk scheduling (SSTF/SCAN/C-LOOK), workload generator, core experiment runner |
 | Lai Duc Minh | `UnknownNoob1810` | V202301105 | CP1 CPU schedulers & deadlock detection, repository integration & final verification |
 
 **Abstract.** We present our completed implementation of `ossim`, a tick-driven C99 operating system simulator integrating CPU scheduling, multi-instance resource synchronization and deadlock detection, demand paging with global replacement, and single-head disk scheduling. Starting from the COMP2040 v2 scaffold, we completed all core policies (SJF, SRTF, preemptive priority, 3-level MLFQ, Section 8.6.2 deadlock detection, LRU, Clock, SSTF, SCAN, C-LOOK) and a deterministic Python workload generator. Because Group 8 has four members, we implemented **two** opt-in theme extensions: **Theme 4 (Stride Scheduling)** for deterministic proportional-share CPU allocation, and **Theme 8 (Deadlock Recovery)** with `least-cpu` and `most-held` victim selection plus an anti-repeat tie-breaker. The simulator compiles cleanly under `-std=c99 -Wall -Wextra -Werror` and passes **128/128** automated tests (including under AddressSanitizer and UndefinedBehaviorSanitizer). Across five reproducible experiments, we quantify I/O-dependent scheduling trade-offs, thrashing collapse (13.26% vs. 34.95% CPU utilization), ~78% disk head-movement reductions over FCFS, exact `3:2:1` Stride convergence (0.00 percentage-point error at 30 and 300 ticks vs. 16.67 pp for MLFQ), and the interval-versus-overhead and independent-versus-overlapping-cycle trade-offs of deadlock recovery.
@@ -88,16 +88,19 @@ To prevent late arrivals or sleeping processes from hoarding CPU credit, `stride
 
 ### 3.2 Theme 8 — Deadlock Recovery (`--recover least-cpu|most-held`)
 
-**Interface and validation.** Users pass `--recover least-cpu` or `--recover most-held` together with a positive `--deadlock-every N`. `src/main.c` rejects unknown policy names, negative `--deadlock-every`, and `--recover` without a positive interval. `sync_select_recovery()` resets the per-run recovery state and counters (`recover_discarded_cpu`, `recover_released_instances`, `previously_reported`, and victim-name history).
+**Interface.** `--recover least-cpu` or `--recover most-held` is used together with a positive `--deadlock-every N`. `src/main.c` rejects an unknown policy, a negative interval, and `--recover` without an interval. Without `--recover` the deadlock is only reported, as before.
 
-**Victim selection and anti-repeat guard.** We refactored the Section 8.6.2 detector into `find_deadlocked()`. When `deadlock_check()` finds a non-empty deadlocked set and recovery is enabled, it first prints the single `DEADLOCK t=<now> pids: ...` line, then runs a **recompute-after-abort loop**:
+**Recovery by process termination.** The Section 8.6.2 algorithm is in `detect()` (`src/sync.c`). When `deadlock_check()` finds a deadlocked set, it prints the `DEADLOCK` line and then repeats three steps until the set is empty:
 
-1. Scan `procs[]` for eligible victims: `deadlocked[pid]`, `state == P_WAITING`, `wait_reason == W_RES`, and total held instances `held = ∑ allocated[pid][j] > 0` accumulated in 64-bit `long long` (avoiding 32-bit `int` overflow when summing across up to `MAX_RES` large resources, and matching `kernel_abort()`'s precondition).
-2. Compare candidates by primary score: `least-cpu` minimizes `cpu_time`; `most-held` maximizes `held`.
-3. **Anti-repeat tie-breaker:** Terminated PIDs are permanently ineligible. On equal primary score, `victim_better()` chooses the workload `name` with **fewer prior victim selections** in the current run (tracked in a bounded `victim_stats[MAX_PROCS]` table, since `workload.c` permits repeated process names across episodes), then breaks remaining ties by lowest `pid`.
-4. Emit `RECOVER t=<now> pid=<pid> name=<name> policy=<policy> released=<held> discarded_cpu=<cpu_time>`, invoke `kernel_abort(victim)` to drop queue entries, free frames, and release resources (waking waiters via `res_release()`), and call `find_deadlocked()` again until no deadlock remains. Because each iteration terminates one distinct process, the loop completes in at most `nprocs` steps.
+1. **Choose a victim** (`choose_victim()`). `least-cpu` takes the deadlocked process that has used the fewest CPU ticks, so the least work is lost. `most-held` takes the one that holds the most instances over all resource types, so the most resources are released. The instances are added in 64 bits, because the sum over several large resources can pass `INT_MAX`.
+2. **Abort it** with `kernel_abort()`, which releases its allocations and gives them to the waiting processes in FIFO order.
+3. **Detect again.** One victim may not be enough. Each pass terminates one process, so the loop always ends.
 
-**End-of-tick timestamp fix and summary.** Because `deadlock_check()` runs at step 5 *after* `execute_tick()` finishes tick `now`, we set `executing = true` around `deadlock_check()` in `src/kernel.c`. A woken survivor with no remaining CPU operations therefore records `finish = now + 1 ≥ cpu_time` (rather than `now`), and a woken survivor entering `io L` waits the full `L` ticks. When `--recover` is active, `kernel_run()` also calls `disk_kick()` right after `deadlock_check()` so any disk request submitted by a woken survivor starts without an extra-tick wait, and `metrics_report()` appends `recover=<policy> released_instances=<n> discarded_cpu=<ticks>` to the `summary` block.
+**Guard against choosing the same process.** An aborted process never runs again. For equal scores, the workload `name` that was chosen fewer times in this run is taken (`times_victim()`), and then the lower PID. The guard acts only on ties, so a job that always has the lowest score can still be chosen every time.
+
+**Output.** Every victim is printed on one line, for example `RECOVER t=10 pid=2 name=B1 policy=least-cpu released=1 discarded_cpu=2 cycle_closed=9 delay=1`. `cycle_closed_at()` finds the processes connected to the victim by "waits for a resource the other holds" and returns the latest tick at which one of them blocked. `delay` is the time from that tick to the recovery. The `summary` block adds the released instances and discarded CPU ticks of the whole run.
+
+**Timing.** The check runs at the end of tick `now`. The kernel therefore treats what a woken process does in zero time as done at `now + 1`, and calls `disk_kick()` after the check, so that a disk request of the survivor starts at once.
 
 ---
 
@@ -157,7 +160,7 @@ Textbook Section 8.6.2 (`workloads/deadlock_8_6_2.txt`, resources `A=7, B=2, C=6
 | Two-process (`deadlock_recovery.txt`) | `most-held` | `A` (PID 1) | `2` inst. / `5` CPU | `B` finishes (`1/2`), `1` aborted |
 | Overlapping hub (`deadlock_recovery_shared.txt`) | `most-held` / `least-cpu` | `Hub` / `A` then `B` | `2`/`5` vs. `2`/`6` | `2/3` (`1` ab.) vs. `1/3` (`2` ab.) |
 
-Additional checks verify: detection-only (`--recover` omitted) prints no `RECOVER` line; repeated-name episodes (`X`, `Y`, equal CPU and held counts) alternate victims `X (PID 1) → Y (PID 4) → X (PID 5)` under both policies; two simultaneous independent cycles are both resolved in one check at `t=10`; a zero-CPU woken survivor finishes at `finish = 3 ≥ cpu = 2`; a woken survivor's `disk` op starts with `avg_disk_wait=0.00`; `most-held` handles multi-resource totals above `INT_MAX` (`3 × 10⁹` held vs. `1`); combined `--sched stride --recover least-cpu` runs cleanly; and invalid CLI combinations are rejected.
+Further checks in `make test`: the recovery delay on the two-process cycle, which closes at `t=7`, is 0, 3 and 13 ticks for intervals 1, 5 and 20; two jobs that deadlock three times with equal scores are chosen in turn (PIDs 1, 4, 5); two independent cycles are broken in one check, also under `--sched stride`; a survivor with no CPU operation left finishes at the end of the tick; its disk request starts with no wait; `3 × 10⁹` held instances do not overflow; and wrong command lines are rejected.
 
 ---
 
