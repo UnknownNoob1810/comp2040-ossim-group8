@@ -136,20 +136,31 @@ For each cycle, record when the last request closes the cycle and when recovery 
 
 ### Experiment results
 
-`sh tools/run_experiments.sh recovery` on `workloads/deadlock_cycles.txt`: four independent two-process cycles (arrivals 0, 15, 30, 45; in cycles 1 and 3 the holder of R has used more CPU, in cycles 2 and 4 the holder of S has), plus two processes that never deadlock. RR, quantum 2, no paging, `--max-ticks 400`. Delay is the tick of the abort minus the tick the cycle closed (the `delay` field of each RECOVER line).
+`sh tools/run_experiments.sh recovery` on `workloads/deadlock_recovery_exp.txt`: four independent two-process cycles that close at ticks 9, 31, 52 and 78. RR, quantum 2, no paging, `--max-ticks 120`. Delay is the tick of the abort minus the tick the cycle closed.
 
-Hand-computed checks (in `make test`): least-cpu aborts Y1, X2, Y3, X4 and discards 3+3+3+3 = 12 CPU ticks; most-held aborts X1..X4 and discards 5+3+5+3 = 16. On the two-process cycle, which closes at t=7, detection every 1, 5 and 20 ticks gives delays 0, 3 and 13.
+| Policy | Interval | Median delay | Max delay | Checks | CPU discarded | Aborted | Finished | Unresolved cycles |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| detection only | 1 | - | - | 119 | 0 | 0 | 0/8 | 4 |
+| least-cpu | 1 | 0 | 0 | 79 | 10 | 4 | 4/8 | 0 |
+| least-cpu | 5 | 2.5 | 4 | 16 | 10 | 4 | 4/8 | 0 |
+| least-cpu | 10 | 5 | 9 | 8 | 10 | 4 | 4/8 | 0 |
+| least-cpu | 20 | 8.5 | 11 | 4 | 10 | 4 | 4/8 | 0 |
+| most-held | 1 | 0 | 0 | 79 | 30 | 4 | 4/8 | 0 |
+| most-held | 5 | 2.5 | 4 | 16 | 30 | 4 | 4/8 | 0 |
+| most-held | 10 | 5 | 9 | 8 | 30 | 4 | 4/8 | 0 |
+| most-held | 20 | 8.5 | 11 | 4 | 30 | 4 | 4/8 | 0 |
 
-| Policy | Interval | Median delay | Max delay | CPU discarded | Aborted | Finished | Unresolved cycles |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| detection only | 1, 5, 10, 20 | - | - | 0 | 0 | 2/10 | 4 |
-| least-cpu | 1 | 0 | 0 | 12 | 4 | 6/10 | 0 |
-| least-cpu | 5 | 2.5 | 4 | 12 | 4 | 6/10 | 0 |
-| least-cpu | 10 | 4.5 | 9 | 12 | 4 | 6/10 | 0 |
-| least-cpu | 20 | 9.5 | 12 | 12 | 4 | 6/10 | 0 |
-| most-held | 1 | 0 | 0 | 16 | 4 | 6/10 | 0 |
-| most-held | 5 | 2.5 | 4 | 16 | 4 | 6/10 | 0 |
-| most-held | 10 | 4.5 | 9 | 16 | 4 | 6/10 | 0 |
-| most-held | 20 | 9.5 | 12 | 16 | 4 | 6/10 | 0 |
+The delay depends only on the detection interval: a cycle waits until the next check, so the delay is below the interval and grows with it. The policy decides only the victim. A deadlocked process uses no CPU while it waits, so the discarded CPU is the same at every interval.
 
-The delay depends only on the detection interval: a cycle waits until the next check, so the delay is below the interval and grows with it. The policy decides only the victim. least-cpu discards 4 fewer CPU ticks (12 against 16) because in cycles 1 and 3 it aborts the process that has done less work, while most-held always aborts the holder of R. Without recovery all four cycles stay deadlocked until `--max-ticks`.
+In independent cycles one victim is always enough, so least-cpu discards the least work. In `workloads/deadlock_recovery_shared.txt` it does not: aborting A leaves Hub and B deadlocked, so B is aborted as well (6 CPU ticks, 1/3 finish), while most-held breaks both cycles with Hub alone (5 CPU ticks, 2/3 finish).
+
+Hand-computed checks (in `make test`), at intervals 1, 5 and 20:
+
+| Workload | Policy | Victims | CPU discarded | Finished |
+|---|---|---|---:|---:|
+| `deadlock_recovery_exp.txt` | least-cpu | B1, A2, B3, A4 | 2+3+1+4 = 10 | 4/8 |
+| | most-held | A1, A2, A3, B4 | 8+3+10+9 = 30 | 4/8 |
+| `deadlock_recovery_shared.txt` | least-cpu | A, B | 3+3 = 6 | 1/3 |
+| | most-held | Hub | 5 | 2/3 |
+
+`workloads/deadlock_cycles.txt` is a second set of four cycles, checked at interval 5: least-cpu discards 12 CPU ticks and most-held 16. On the two-process cycle, which closes at t=7, detection every 1, 5 and 20 ticks gives delays 0, 3 and 13. The guard is checked with two jobs that deadlock three times with equal scores: the victims are pids 1, 4 and 5.

@@ -112,9 +112,13 @@ blocked, and `delay` is how long the deadlock lasted before it was broken.
 With `--recover` the summary also gives the totals of the run, e.g.
 `recover=least-cpu released_instances=6 discarded_cpu=12`.
 `sh tools/run_experiments.sh recovery` runs both policies and a
-detection-only control at detection intervals 1, 5, 10 and 20 on
-`workloads/deadlock_cycles.txt` (four independent cycles) and writes
-`results/recovery.csv`.
+detection-only control:
+
+| Workload | Detection interval | Output |
+|---|---|---|
+| `workloads/deadlock_recovery_exp.txt` (four independent cycles) | 1, 5, 10, 20 | `results/recovery.csv`, one row per cycle in `results/recovery_cycles.csv` |
+| the same, stopped at 79 ticks | 1, 5, 10, 20 | `results/recovery_cutoff.csv` |
+| `workloads/deadlock_recovery_shared.txt` (one hub in two cycles) | 1 | `results/recovery_shared.csv` |
 
 ```
 ./ossim workloads/deadlock_recovery.txt --sched rr --quantum 2 --deadlock-every 1 --no-paging --recover least-cpu
