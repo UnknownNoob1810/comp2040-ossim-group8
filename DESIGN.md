@@ -1,4 +1,4 @@
-# Checkpoint 2 design note
+# ossim design and validation notes
 
 `ossim` implements Theme 4 (Stride Scheduling) and Theme 8 (Deadlock Recovery). The sections below document their interfaces, hand checks and measured results.
 
@@ -15,7 +15,7 @@ Clock is checked on the textbook string with three frames (14 faults) and on `wo
 
 ## Checkpoint 2 results
 
-All numbers below are checked by `make test` (55 checks pass).
+These fixtures were validated at Checkpoint 2, when `make test` passed 55 checks. The final suite passed 148 checks with zero skips or failures.
 
 ### Memory (`src/mem.c`)
 

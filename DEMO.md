@@ -1,34 +1,29 @@
-# COMP2040 Final Demo Script & Q&A Guide (10 Minutes)
+# COMP2040 Final Demo Script & Q&A Guide (12 Minutes)
 
 Run all commands from the repository root (`comp2040-ossim-group8/`) on Linux, macOS, or WSL.
 
-> **Before starting:** have `make` already tested once so you can run a clean rebuild live in ~1 second.
+Use screenshots of simulator output in the 12-minute presentation. Keep a built simulator in a terminal for Q&A.
 
----
+## Presentation timing
 
-## Suggested 10-Minute Pacing (4 Members)
+| Time | Presenter | Slides | Topic |
+|---|---|---:|---|
+| 0:00–3:00 | Lai Duc Minh | 1–5 | Project goals and themes, architecture and tick loop, validation, CPU scheduling and quantum |
+| 3:00–5:45 | Nguyen Cong Nam | 6–8 | Page replacement and Belady's anomaly, frame counts and thrashing, disk scheduling |
+| 5:45–8:30 | Pham Tuan Hung | 9–10 | Stride dispatch and pass, Stride versus MLFQ |
+| 8:30–11:15 | Trinh To Thao Nhi | 11–12 | Deadlock detection and recovery, delay and discarded CPU, overlapping cycles |
+| 11:15–12:00 | Pham Tuan Hung | 13 | Conclusions and a limitation |
 
-| Time | Presenter | Segment | Key takeaway |
-|---|---|---|---|
-| 0:00 – 1:30 | Member 1 (Core/Disk) | Build + architecture + full test suite | Clean `-std=c99 -Wall -Wextra -Werror` build; all 102 checks pass (0 skipped). |
-| 1:30 – 3:30 | Member 2 (Core/Memory) | Core highlights (MLFQ/SRTF, LRU/Clock, Belady, SSTF/SCAN/C-LOOK) | Textbook & hand-computed numbers match; Belady appears on FIFO only. |
-| 3:30 – 6:30 | `PTHung-s` (Theme 4) | Stride Scheduling live demo | Exact `A B C A B A` Gantt, 300-tick convergence vs MLFQ, quantum/floor behavior. |
-| 6:30 – 9:30 | `Nhi Trinh` (Theme 8) | Deadlock Recovery live demo | Control vs `least-cpu` vs `most-held`, Sec. 8.6.2, and overlapping-hub contrast. |
-| 9:30 – 10:00 | All | Wrap-up & backward compatibility | Both themes are opt-in via CLI; ready for Q&A. |
+Allow three minutes for Q&A and one minute for transition. All members should review the Q&A below.
 
-*(Every member should review the Q&A section below, because instructors may ask any member about any subsystem.)*
-
----
-
-## Live Demo Commands
+## Commands for screenshots and Q&A
 
 ### 1. Clean Build & Full Test Suite
 ```bash
 make clean && make
 make test
 ```
-*(If running on Windows/WSL with CRLF line endings: `tr -d '\r' < tests/run.sh | sh`.)*
-**Point out:** zero warnings under `-Werror`; `102 passed, 0 skipped, 0 failed`.
+**Point out:** zero warnings under `-Werror`; `148 passed, 0 skipped, 0 failed`.
 
 ### 2. Core Highlights (Pick 2–3 Quickly)
 ```bash
@@ -93,7 +88,7 @@ done
 3. **Why wasn't a process charged for a page fault?**
    In `src/kernel.c`, `execute_tick()` returns early on a page fault before calling `sched->on_tick(p)`, charging the tick to `cpu_kernel_ticks` instead of `p->cpu_time`. Stride increments `p->pass` only in `stride_on_tick()`, so processes are charged strictly for CPU ticks actually consumed (including partial quanta before blocking).
 4. **Why did you implement Stride instead of Lottery (or both)?**
-   The handout allows one or both. Stride is deterministic with bounded short-run error (`O(quantum)`), making it easy to verify by hand (`A B C A B A`) and giving tight convergence without the variance of random draws.
+   The handout allows one or both. Stride gives a deterministic order that we can check by hand (`A B C A B A`). In our CPU-bound experiment, smaller quanta track the target shares more closely at early cutoffs.
 5. **What does `stride_should_preempt()` do if the running process still has the smallest `pass` (or ties with the lowest PID) when its quantum ends?**
    It resets `quantum_used = 0` and returns `false`, avoiding a spurious preempt/re-dispatch of the same process (matching `rr_should_preempt` and `prio_should_preempt`). If a ready process ties on `pass` with a *lower* PID, `stride_before()` returns `true` and the running process yields.
 
