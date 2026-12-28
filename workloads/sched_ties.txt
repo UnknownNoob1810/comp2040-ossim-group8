@@ -1,0 +1,20 @@
+# Scheduling tie-case workload
+# Four processes with equal CPU bursts and equal priorities.
+# Used to verify SJF, SRTF, and PRIO with quantum 2.
+# Run with --no-paging.
+
+process P1 arrive=0 prio=3 pages=1
+    cpu 6
+end
+
+process P2 arrive=1 prio=2 pages=1
+    cpu 4
+end
+
+process P3 arrive=2 prio=2 pages=1
+    cpu 4
+end
+
+process P4 arrive=3 prio=1 pages=1
+    cpu 2
+end
