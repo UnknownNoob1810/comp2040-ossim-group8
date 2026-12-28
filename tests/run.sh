@@ -165,6 +165,32 @@ check "Four cycles, least-cpu: summary totals" "$CYC --recover least-cpu" \
 check "Four cycles, most-held: summary totals" "$CYC --recover most-held" \
       "recover=most-held released_instances=8 discarded_cpu=16"
 
+# Two more recovery workloads (hand computation at the top of each file).
+# deadlock_recovery_exp.txt: four cycles, one after another.
+#   least-cpu aborts B1 A2 B3 A4, 2+3+1+4 = 10 CPU ticks discarded
+#   most-held aborts A1 A2 A3 B4, 8+3+10+9 = 30 CPU ticks discarded
+# deadlock_recovery_shared.txt: Hub holds R and S, A and B hold one T each,
+# and Hub waits for both T.
+#   most-held aborts Hub, 5 CPU ticks; A and B finish
+#   least-cpu aborts A, which is not enough, then B, 3+3 = 6; Hub finishes
+for case in "exp least-cpu B1,A2,B3,A4 10 4/8" "exp most-held A1,A2,A3,B4 30 4/8" \
+            "shared least-cpu A,B 6 1/3" "shared most-held Hub 5 2/3"; do
+    set -- $case
+    for n in 1 5 20; do
+        out=$($BIN workloads/deadlock_recovery_$1.txt --sched rr --quantum 2 --no-paging \
+              --deadlock-every $n --recover "$2" --max-ticks 400 2>&1) || true
+        victims=$(echo "$out" | sed -n 's/^RECOVER .* name=\([^ ]*\) .*/\1/p' | paste -sd, -)
+        got="$victims $(echo "$out" | sed -n 's/.*recover=.* discarded_cpu=\([0-9]*\).*/\1/p') \
+$(echo "$out" | sed -n 's/.*finished=\([0-9/]*\).*/\1/p')"
+        if [ "$got" = "$3 $4 $5" ]; then
+            echo "PASS  Recovery $1, $2, every $n: victims $3, $4 CPU ticks, finished $5"; pass=$((pass + 1))
+        else
+            echo "FAIL  Recovery $1, $2, every $n"
+            echo "      expected: $3 $4 $5"; echo "      got:      $got"; fail=1
+        fi
+    done
+done
+
 # Recovery runs at the end of a tick, so what a woken survivor does in zero
 # time happens at now + 1, the same as when the CPU ends an op.
 #   A: acquire R, cpu 2, acquire S (blocks), release S, release R
@@ -251,7 +277,71 @@ EOF
 check "Recovery most-held: 3 x 10^9 held instances do not overflow" \
       "$BIN $RT.b.txt --sched rr --quantum 1 --deadlock-every 1 --recover most-held --no-paging --max-ticks 20" \
       "released=3000000000"
-rm -f "$RT.a.txt" "$RT.d.txt" "$RT.b.txt" "$RT.csv"
+# Victim guard. Jobs X and Y run three times (pids 1-2, 3-4, 5-6), and each
+# time they deadlock with equal CPU (2 ticks) and one instance each, so the
+# score is always a tie:
+#   episode 1: nobody was chosen before -> lower pid, X (pid 1)
+#   episode 2: X was chosen once        -> Y (pid 4)
+#   episode 3: both were chosen once    -> lower pid, X (pid 5)
+{
+    echo "resource R 1"; echo "resource S 1"
+    for t in 0 20 40; do
+        printf 'process X arrive=%d pages=1\n acquire R\n cpu 2\n acquire S\n cpu 1\n release S\n release R\nend\n' $t
+        printf 'process Y arrive=%d pages=1\n acquire S\n cpu 2\n acquire R\n cpu 1\n release R\n release S\nend\n' $t
+    done
+} > "$RT.g.txt"
+# Two cycles at the same time: P1-P2 on R and S, P3-P4 on T and U. One check
+# has to break both.
+cat > "$RT.t.txt" <<'EOF'
+resource R 1
+resource S 1
+resource T 1
+resource U 1
+process A arrive=0 pages=1
+    acquire R
+    cpu 1
+    acquire S
+    cpu 1
+end
+process B arrive=0 pages=1
+    acquire S
+    cpu 1
+    acquire R
+    cpu 1
+end
+process C arrive=0 pages=1
+    acquire T
+    cpu 1
+    acquire U
+    cpu 1
+end
+process D arrive=0 pages=1
+    acquire U
+    cpu 1
+    acquire T
+    cpu 1
+end
+EOF
+for pol in least-cpu most-held; do
+    for case in "g 1,4,5 3/6 rr" "t 1,3 2/4 rr" "t 1,3 2/4 stride"; do
+        set -- $case
+        case $1 in
+            g) what="X and Y deadlock three times, victims alternate (pids 1 4 5)" ;;
+            t) what="two cycles broken in one check, --sched $4 (pids 1 3)" ;;
+        esac
+        out=$($BIN "$RT.$1.txt" --sched $4 --quantum 1 --no-paging --deadlock-every 10 \
+              --recover $pol --max-ticks 100 2>&1) || true
+        got="$(echo "$out" | sed -n 's/^RECOVER .* pid=\([0-9]*\) .*/\1/p' | paste -sd, -) \
+$(echo "$out" | sed -n 's/.*finished=\([0-9/]*\).*/\1/p')"
+        if [ "$got" = "$2 $3" ]; then
+            echo "PASS  Recovery $pol: $what"; pass=$((pass + 1))
+        else
+            echo "FAIL  Recovery $pol: $what"
+            echo "      expected: $2 $3"; echo "      got:      $got"; fail=1
+        fi
+    done
+done
+rm -f "$RT.a.txt" "$RT.d.txt" "$RT.b.txt" "$RT.g.txt" "$RT.t.txt" "$RT.csv"
 
 # Command line: --recover needs a positive --deadlock-every and a known
 # policy, and --deadlock-every cannot be negative.
