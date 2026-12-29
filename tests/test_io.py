@@ -36,6 +36,15 @@ class WorkloadTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
 
+    def test_directive_boundaries(self):
+        comment = "#".ljust(8191) + "cpu 7"
+        result = simulate(f"process A\n{comment}\ncpu 1\nend")
+        self.assertIn("ticks=1 finished=1/1", result.stdout)
+        oversized = "cpu 1".ljust(8191) + "cpu 7"
+        self.assert_rejected(f"process A\n{oversized}\nend\n", "directive too long")
+        fields = " pages=1" * 14
+        self.assert_rejected(f"process A{fields} bogus\ncpu 1\nend\n", "too many fields")
+
     def test_names_do_not_alias_after_truncation(self):
         name = "a" * 31
         valid = f"process {name}\ncpu 1\nend\n"

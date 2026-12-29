@@ -54,6 +54,25 @@ static void parse_refs(op_t *op, char *list)
     }
 }
 
+/* A long comment still belongs to this line, even past the buffer limit. */
+static bool read_directive(FILE *f, char *line, size_t capacity)
+{
+    size_t used = 0;
+    int c = fgetc(f);
+    if (c == EOF) return false;
+    lineno++;
+    while (c != EOF && c != '\n' && c != '#') {
+        if (used == capacity - 1) perr("directive too long", NULL);
+        line[used++] = (char)c;
+        c = fgetc(f);
+    }
+    if (c == '#') {
+        while (c != EOF && c != '\n') c = fgetc(f);
+    }
+    line[used] = '\0';
+    return true;
+}
+
 void workload_load(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -63,15 +82,14 @@ void workload_load(const char *path)
     pcb_t *cur = NULL;
     nprocs = 0;
 
-    while (fgets(line, sizeof(line), f)) {
-        lineno++;
-        char *hash = strchr(line, '#');
-        if (hash) *hash = 0;
-
+    lineno = 0;
+    while (read_directive(f, line, sizeof(line))) {
         char *tok[16];
         int   nt = 0;
-        for (char *t = strtok(line, " \t\r\n"); t && nt < 16; t = strtok(NULL, " \t\r\n"))
+        for (char *t = strtok(line, " \t\r\n"); t; t = strtok(NULL, " \t\r\n")) {
+            if (nt == 16) perr("too many fields", NULL);
             tok[nt++] = t;
+        }
         if (nt == 0) continue;
 
         if (strcmp(tok[0], "semaphore") == 0) {
@@ -155,6 +173,7 @@ void workload_load(const char *path)
             cur->nops++;
         }
     }
+    if (ferror(f)) die("cannot read workload '%s'", path);
     if (cur) perr("missing 'end' at end of file", cur->name);
     fclose(f);
     if (nprocs == 0) die("workload '%s' defines no processes", path);
