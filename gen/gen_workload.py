@@ -39,6 +39,8 @@ MAX_PROCS = 64
 MAX_OPS = 128
 MAX_REFS = 512
 MAX_PAGES = 1024
+# Largest integer accepted by num() in src/workload.c.
+MAX_WORKLOAD_INT = 1_000_000_000
 
 
 def parse_range(text):
@@ -95,6 +97,9 @@ def generate(args):
     for n in range(1, args.procs + 1):
         if n > 1:
             t += rng.expovariate(1.0 / args.interarrival) if args.interarrival > 0 else 0.0
+        if t >= MAX_WORKLOAD_INT + 1:
+            raise ValueError("arrival for p%d exceeds %d ticks; reduce --interarrival"
+                             % (n, MAX_WORKLOAD_INT))
         arrive = int(t)
         prio = rng.randint(*args.prio)
         pages = rng.randint(*args.pages)
@@ -156,14 +161,23 @@ def main():
         ap.error("--bursts must be within 1..%d" % ((MAX_OPS + 1) // 2))
     if args.pages[0] < 1 or args.pages[1] > MAX_PAGES:
         ap.error("--pages must be within 1..%d" % MAX_PAGES)
-    if args.io_len[0] < 1:
-        ap.error("--io-len must be at least 1")
-    if args.cylinders < 1 or args.disk_spread < 0 or args.window < 1:
-        ap.error("--cylinders, --window must be positive and --disk-spread >= 0")
+    if args.io_len[0] < 1 or args.io_len[1] > MAX_WORKLOAD_INT:
+        ap.error("--io-len must be within 1..%d" % MAX_WORKLOAD_INT)
+    if args.prio[1] > MAX_WORKLOAD_INT:
+        ap.error("--prio must be within 0..%d" % MAX_WORKLOAD_INT)
+    # Cylinder numbers start at zero.
+    if not 1 <= args.cylinders <= MAX_WORKLOAD_INT + 1:
+        ap.error("--cylinders must be within 1..%d" % (MAX_WORKLOAD_INT + 1))
+    if args.disk_spread < 0 or args.window < 1:
+        ap.error("--window must be positive and --disk-spread >= 0")
     if not math.isfinite(args.interarrival) or args.interarrival < 0:
         ap.error("--interarrival must be finite and >= 0")
 
-    sys.stdout.write(generate(args) + "\n")
+    try:
+        workload = generate(args)
+    except ValueError as error:
+        ap.error(str(error))
+    sys.stdout.write(workload + "\n")
 
 
 if __name__ == "__main__":

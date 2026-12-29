@@ -71,6 +71,20 @@ void metrics_report(void)
            faults_served ? (double)fault_service_total / faults_served : 0);
 }
 
+static void write_csv_name(FILE *f, const char *name)
+{
+    if (!strpbrk(name, ",\"\r\n")) {
+        fputs(name, f);
+        return;
+    }
+    fputc('"', f);
+    for (; *name; name++) {
+        if (*name == '"') fputc('"', f);
+        fputc(*name, f);
+    }
+    fputc('"', f);
+}
+
 void metrics_write_csv(const char *path)
 {
     FILE *f = strcmp(path, "-") == 0 ? stdout : fopen(path, "w");
@@ -79,11 +93,16 @@ void metrics_write_csv(const char *path)
                "block_time,page_faults,disk_requests,dispatches\n");
     for (int i = 0; i < nprocs; i++) {
         pcb_t *p = &procs[i];
-        fprintf(f, "%d,%s,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%d,%d,%d\n",
-                p->pid, p->name, p->arrival, p->first_run, p->finish,
+        fprintf(f, "%d,", p->pid);
+        write_csv_name(f, p->name);
+        fprintf(f, ",%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%d,%d,%d\n",
+                p->arrival, p->first_run, p->finish,
                 p->finish >= 0 ? p->finish - p->arrival : -1, p->wait_time,
                 p->first_run >= 0 ? p->first_run - p->arrival : -1,
                 p->cpu_time, p->block_time, p->page_faults, p->disk_requests, p->dispatches);
     }
-    if (f != stdout) fclose(f);
+    /* Buffered writes can fail only when the stream is flushed. */
+    int write_error = ferror(f);
+    int status = f == stdout ? fflush(f) : fclose(f);
+    if (write_error || status == EOF) die("cannot write '%s'", path);
 }

@@ -25,24 +25,52 @@ static int num(const char *tok)
 }
 
 /* For a token "key=value", return the value. NULL if it is a different key. */
-static const char *kv(const char *tok, const char *key)
+static char *kv(char *tok, const char *key)
 {
     size_t k = strlen(key);
     if (strncmp(tok, key, k) == 0 && tok[k] == '=') return tok + k + 1;
     return NULL;
 }
 
-static void parse_refs(op_t *op, const char *list)
+static const char *checked_name(const char *name)
 {
-    char buf[4096];
-    strncpy(buf, list, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = 0;
-    op->nrefs = 0;
-    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
+    if (strlen(name) >= MAX_NAME) perr("name too long", name);
+    return name;
+}
+
+static void parse_refs(op_t *op, char *list)
+{
+    if (op->nrefs) perr("duplicate refs= list", NULL);
+    if (!*list) perr("empty refs= list", NULL);
+    /* Split in place so adjacent commas cannot hide a missing page. */
+    for (;;) {
+        char *comma = strchr(list, ',');
+        if (comma) *comma = '\0';
+        if (!*list) perr("empty page reference", NULL);
         if (op->nrefs >= MAX_REFS) perr("too many page references", NULL);
-        op->refs[op->nrefs++] = num(t);
+        op->refs[op->nrefs++] = num(list);
+        if (!comma) break;
+        list = comma + 1;
     }
-    if (op->nrefs == 0) perr("empty refs= list", NULL);
+}
+
+/* A long comment still belongs to this line, even past the buffer limit. */
+static bool read_directive(FILE *f, char *line, size_t capacity)
+{
+    size_t used = 0;
+    int c = fgetc(f);
+    if (c == EOF) return false;
+    lineno++;
+    while (c != EOF && c != '\n' && c != '#') {
+        if (used == capacity - 1) perr("directive too long", NULL);
+        line[used++] = (char)c;
+        c = fgetc(f);
+    }
+    if (c == '#') {
+        while (c != EOF && c != '\n') c = fgetc(f);
+    }
+    line[used] = '\0';
+    return true;
 }
 
 void workload_load(const char *path)
@@ -54,27 +82,26 @@ void workload_load(const char *path)
     pcb_t *cur = NULL;
     nprocs = 0;
 
-    while (fgets(line, sizeof(line), f)) {
-        lineno++;
-        char *hash = strchr(line, '#');
-        if (hash) *hash = 0;
-
+    lineno = 0;
+    while (read_directive(f, line, sizeof(line))) {
         char *tok[16];
         int   nt = 0;
-        for (char *t = strtok(line, " \t\r\n"); t && nt < 16; t = strtok(NULL, " \t\r\n"))
+        for (char *t = strtok(line, " \t\r\n"); t; t = strtok(NULL, " \t\r\n")) {
+            if (nt == 16) perr("too many fields", NULL);
             tok[nt++] = t;
+        }
         if (nt == 0) continue;
 
         if (strcmp(tok[0], "semaphore") == 0) {
             if (cur) perr("'semaphore' inside a process block", NULL);
             if (nt != 3) perr("usage: semaphore <name> <initial>", NULL);
             if (num(tok[2]) < 0) perr("semaphore value must be >= 0", tok[2]);
-            sem_create(tok[1], num(tok[2]));
+            sem_create(checked_name(tok[1]), num(tok[2]));
         } else if (strcmp(tok[0], "resource") == 0) {
             if (cur) perr("'resource' inside a process block", NULL);
             if (nt != 3) perr("usage: resource <name> <instances>", NULL);
             if (num(tok[2]) <= 0) perr("a resource needs at least 1 instance", tok[2]);
-            res_create(tok[1], num(tok[2]));
+            res_create(checked_name(tok[1]), num(tok[2]));
         } else if (strcmp(tok[0], "process") == 0) {
             if (cur) perr("missing 'end' before new process", NULL);
             if (nprocs >= MAX_PROCS) perr("too many processes", NULL);
@@ -82,7 +109,7 @@ void workload_load(const char *path)
             cur = &procs[nprocs++];
             memset(cur, 0, sizeof(*cur));
             cur->pid = nprocs;
-            strncpy(cur->name, tok[1], MAX_NAME - 1);
+            strcpy(cur->name, checked_name(tok[1]));
             cur->priority = 5;
             cur->pages = 4;
             cur->tickets = 1;
@@ -113,7 +140,7 @@ void workload_load(const char *path)
                 op->type = OP_CPU; op->length = num(tok[1]);
                 if (op->length <= 0) perr("cpu ticks must be positive", NULL);
                 for (int i = 2; i < nt; i++) {
-                    const char *v = kv(tok[i], "refs");
+                    char *v = kv(tok[i], "refs");
                     if (!v) perr("unknown cpu attribute", tok[i]);
                     parse_refs(op, v);
                 }
@@ -133,11 +160,11 @@ void workload_load(const char *path)
             } else if (strcmp(tok[0], "wait") == 0 || strcmp(tok[0], "signal") == 0) {
                 if (nt != 2) perr("usage: wait|signal <semaphore>", NULL);
                 op->type = tok[0][0] == 'w' ? OP_WAIT : OP_SIGNAL;
-                strncpy(op->name, tok[1], MAX_NAME - 1);
+                strcpy(op->name, checked_name(tok[1]));
             } else if (strcmp(tok[0], "acquire") == 0 || strcmp(tok[0], "release") == 0) {
                 if (nt < 2 || nt > 3) perr("usage: acquire|release <resource> [n]", NULL);
                 op->type = tok[0][0] == 'a' ? OP_ACQUIRE : OP_RELEASE;
-                strncpy(op->name, tok[1], MAX_NAME - 1);
+                strcpy(op->name, checked_name(tok[1]));
                 op->length = nt == 3 ? num(tok[2]) : 1;
                 if (op->length <= 0) perr("resource count must be positive", NULL);
             } else {
@@ -146,6 +173,7 @@ void workload_load(const char *path)
             cur->nops++;
         }
     }
+    if (ferror(f)) die("cannot read workload '%s'", path);
     if (cur) perr("missing 'end' at end of file", cur->name);
     fclose(f);
     if (nprocs == 0) die("workload '%s' defines no processes", path);

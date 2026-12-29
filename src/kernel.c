@@ -56,19 +56,25 @@ static tick_t fault_start[MAX_PROCS + 1];   /* tick of the last page fault, by p
  * event came at the start of the tick, so it is `now`. */
 static tick_t completion_time(void) { return executing ? now + 1 : now; }
 
-int gantt_pid_at(tick_t t) { return (t >= 0 && t < gantt_cap) ? gantt[t] : 0; }
+int gantt_pid_at(tick_t t) { return (t >= 0 && t < now && t < gantt_cap) ? gantt[t] : 0; }
 
 static void gantt_record(int pid)
 {
-    if (now >= gantt_cap) return;
+    if (!cfg.gantt) return;
+    if (now >= gantt_cap) {
+        /* The tick limit can be much larger than the actual run. */
+        tick_t capacity = gantt_cap ? 2 * gantt_cap : 1024;
+        if (capacity > cfg.max_ticks) capacity = cfg.max_ticks;
+        int *timeline = realloc(gantt, (size_t)capacity * sizeof(*gantt));
+        if (!timeline) die("out of memory");
+        gantt = timeline;
+        gantt_cap = capacity;
+    }
     gantt[now] = pid;
 }
 
 void kernel_init(void)
 {
-    gantt_cap = cfg.max_ticks;
-    gantt = calloc((size_t)gantt_cap, sizeof(int));
-    if (!gantt) die("out of memory");
     q_init(&frame_waiters);
     for (int i = 0; i < nprocs; i++) {
         pcb_t *p = &procs[i];
