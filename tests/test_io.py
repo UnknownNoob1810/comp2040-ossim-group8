@@ -39,6 +39,12 @@ class WorkloadTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
 
+    def test_total_cpu_can_exceed_int_range(self):
+        workload = "process A\n" + "cpu 1000000000\n" * 3 + "end\n"
+        result = simulate(workload, "--max-ticks", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ticks=1 finished=0/1", result.stdout)
+
     def test_directive_boundaries(self):
         comment = "#".ljust(8191) + "cpu 7"
         result = simulate(f"process A\n{comment}\ncpu 1\nend")

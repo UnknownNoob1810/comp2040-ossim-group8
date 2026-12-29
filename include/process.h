@@ -73,7 +73,7 @@ typedef struct pcb {
     tick_t   cpu_time;        /* ticks run on the CPU */
     tick_t   wait_time;       /* ticks spent READY */
     tick_t   block_time;      /* ticks spent WAITING */
-    int      total_cpu;       /* sum of all cpu lengths */
+    long long total_cpu;      /* up to MAX_OPS bursts of 10^9 ticks each */
     int      page_faults;
     int      disk_requests;
     int      dispatches;
