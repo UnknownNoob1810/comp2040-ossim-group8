@@ -36,6 +36,17 @@ class WorkloadTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
 
+    def test_names_do_not_alias_after_truncation(self):
+        name = "a" * 31
+        valid = f"process {name}\ncpu 1\nend\n"
+        self.assertEqual(simulate(valid).returncode, 0)
+        self.assert_rejected(f"process {name}X\ncpu 1\nend\n", "name too long")
+        for kind, action in [("resource", "acquire"), ("semaphore", "wait")]:
+            with self.subTest(kind=kind):
+                self.assert_rejected(f"{kind} {name}X 1\n{valid}", "name too long")
+                workload = f"{kind} {name} 1\nprocess A\n{action} {name}X\ncpu 1\nend\n"
+                self.assert_rejected(workload, "name too long")
+
     def test_page_references(self):
         for refs in [",1", "0,,1", "0,"]:
             with self.subTest(refs=refs):

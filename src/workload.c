@@ -32,6 +32,12 @@ static char *kv(char *tok, const char *key)
     return NULL;
 }
 
+static const char *checked_name(const char *name)
+{
+    if (strlen(name) >= MAX_NAME) perr("name too long", name);
+    return name;
+}
+
 static void parse_refs(op_t *op, char *list)
 {
     if (op->nrefs) perr("duplicate refs= list", NULL);
@@ -72,12 +78,12 @@ void workload_load(const char *path)
             if (cur) perr("'semaphore' inside a process block", NULL);
             if (nt != 3) perr("usage: semaphore <name> <initial>", NULL);
             if (num(tok[2]) < 0) perr("semaphore value must be >= 0", tok[2]);
-            sem_create(tok[1], num(tok[2]));
+            sem_create(checked_name(tok[1]), num(tok[2]));
         } else if (strcmp(tok[0], "resource") == 0) {
             if (cur) perr("'resource' inside a process block", NULL);
             if (nt != 3) perr("usage: resource <name> <instances>", NULL);
             if (num(tok[2]) <= 0) perr("a resource needs at least 1 instance", tok[2]);
-            res_create(tok[1], num(tok[2]));
+            res_create(checked_name(tok[1]), num(tok[2]));
         } else if (strcmp(tok[0], "process") == 0) {
             if (cur) perr("missing 'end' before new process", NULL);
             if (nprocs >= MAX_PROCS) perr("too many processes", NULL);
@@ -85,7 +91,7 @@ void workload_load(const char *path)
             cur = &procs[nprocs++];
             memset(cur, 0, sizeof(*cur));
             cur->pid = nprocs;
-            strncpy(cur->name, tok[1], MAX_NAME - 1);
+            strcpy(cur->name, checked_name(tok[1]));
             cur->priority = 5;
             cur->pages = 4;
             cur->tickets = 1;
@@ -136,11 +142,11 @@ void workload_load(const char *path)
             } else if (strcmp(tok[0], "wait") == 0 || strcmp(tok[0], "signal") == 0) {
                 if (nt != 2) perr("usage: wait|signal <semaphore>", NULL);
                 op->type = tok[0][0] == 'w' ? OP_WAIT : OP_SIGNAL;
-                strncpy(op->name, tok[1], MAX_NAME - 1);
+                strcpy(op->name, checked_name(tok[1]));
             } else if (strcmp(tok[0], "acquire") == 0 || strcmp(tok[0], "release") == 0) {
                 if (nt < 2 || nt > 3) perr("usage: acquire|release <resource> [n]", NULL);
                 op->type = tok[0][0] == 'a' ? OP_ACQUIRE : OP_RELEASE;
-                strncpy(op->name, tok[1], MAX_NAME - 1);
+                strcpy(op->name, checked_name(tok[1]));
                 op->length = nt == 3 ? num(tok[2]) : 1;
                 if (op->length <= 0) perr("resource count must be positive", NULL);
             } else {
