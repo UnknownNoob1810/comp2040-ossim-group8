@@ -74,6 +74,14 @@ class WorkloadTests(unittest.TestCase):
         self.assert_rejected(f"process A\ncpu 2 refs={long_list}\nend\n", "page reference outside")
 
 
+class TimelineTests(unittest.TestCase):
+    def test_gantt_preserves_ticks_across_growth(self):
+        workload = "process A arrive=1\ncpu 2050\nend\n"
+        result = simulate(workload, "--gantt", "--max-ticks", "2051")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[0-0] idle | [1-2050] P1 |", result.stdout)
+
+
 class CsvTests(unittest.TestCase):
     @unittest.skipUnless(Path("/dev/full").is_char_device(), "requires /dev/full")
     def test_buffered_write_failure(self):
