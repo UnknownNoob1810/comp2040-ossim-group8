@@ -101,5 +101,8 @@ void metrics_write_csv(const char *path)
                 p->first_run >= 0 ? p->first_run - p->arrival : -1,
                 p->cpu_time, p->block_time, p->page_faults, p->disk_requests, p->dispatches);
     }
-    if (f != stdout) fclose(f);
+    /* Buffered writes can fail only when the stream is flushed. */
+    int write_error = ferror(f);
+    int status = f == stdout ? fflush(f) : fclose(f);
+    if (write_error || status == EOF) die("cannot write '%s'", path);
 }

@@ -69,6 +69,12 @@ class WorkloadTests(unittest.TestCase):
 
 
 class CsvTests(unittest.TestCase):
+    @unittest.skipUnless(Path("/dev/full").is_char_device(), "requires /dev/full")
+    def test_buffered_write_failure(self):
+        result = simulate("process A\ncpu 1\nend\n", "--csv", "/dev/full")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot write '/dev/full'", result.stderr)
+
     def test_process_names_round_trip(self):
         names = ["plain", "A,B", 'A"B', 'A,"B"']
         workload = "".join(f"process {name}\ncpu 1\nend\n" for name in names)
