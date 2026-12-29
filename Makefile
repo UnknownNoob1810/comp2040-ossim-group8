@@ -18,6 +18,7 @@ build:
 
 test: $(BIN)
 	sh tests/run.sh
+	@if command -v python3 >/dev/null; then python3 tests/test_io.py; fi
 
 clean:
 	rm -rf build $(BIN)
