@@ -1,6 +1,9 @@
 """Boundary checks for workload generation, parsing and reporting."""
+import csv
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -63,6 +66,22 @@ class WorkloadTests(unittest.TestCase):
         self.assert_rejected("process A\ncpu 2 refs=0 refs=1\nend\n", "duplicate refs")
         long_list = "0" * 4095 + ",5"
         self.assert_rejected(f"process A\ncpu 2 refs={long_list}\nend\n", "page reference outside")
+
+
+class CsvTests(unittest.TestCase):
+    def test_process_names_round_trip(self):
+        names = ["plain", "A,B", 'A"B', 'A,"B"']
+        workload = "".join(f"process {name}\ncpu 1\nend\n" for name in names)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metrics.csv"
+            result = simulate(workload, "--csv", path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with path.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+        self.assertEqual([row["name"] for row in rows], names)
+        for row in rows:
+            self.assertNotIn(None, row)
+            self.assertEqual(row["cpu_time"], "1")
 
 
 if __name__ == "__main__":
