@@ -25,24 +25,27 @@ static int num(const char *tok)
 }
 
 /* For a token "key=value", return the value. NULL if it is a different key. */
-static const char *kv(const char *tok, const char *key)
+static char *kv(char *tok, const char *key)
 {
     size_t k = strlen(key);
     if (strncmp(tok, key, k) == 0 && tok[k] == '=') return tok + k + 1;
     return NULL;
 }
 
-static void parse_refs(op_t *op, const char *list)
+static void parse_refs(op_t *op, char *list)
 {
-    char buf[4096];
-    strncpy(buf, list, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = 0;
-    op->nrefs = 0;
-    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
+    if (op->nrefs) perr("duplicate refs= list", NULL);
+    if (!*list) perr("empty refs= list", NULL);
+    /* Split in place so adjacent commas cannot hide a missing page. */
+    for (;;) {
+        char *comma = strchr(list, ',');
+        if (comma) *comma = '\0';
+        if (!*list) perr("empty page reference", NULL);
         if (op->nrefs >= MAX_REFS) perr("too many page references", NULL);
-        op->refs[op->nrefs++] = num(t);
+        op->refs[op->nrefs++] = num(list);
+        if (!comma) break;
+        list = comma + 1;
     }
-    if (op->nrefs == 0) perr("empty refs= list", NULL);
 }
 
 void workload_load(const char *path)
@@ -113,7 +116,7 @@ void workload_load(const char *path)
                 op->type = OP_CPU; op->length = num(tok[1]);
                 if (op->length <= 0) perr("cpu ticks must be positive", NULL);
                 for (int i = 2; i < nt; i++) {
-                    const char *v = kv(tok[i], "refs");
+                    char *v = kv(tok[i], "refs");
                     if (!v) perr("unknown cpu attribute", tok[i]);
                     parse_refs(op, v);
                 }

@@ -25,5 +25,25 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
+def simulate(workload, *options):
+    return subprocess.run(["./ossim", "/dev/stdin", "--no-paging", *options],
+                          input=workload, capture_output=True, text=True)
+
+
+class WorkloadTests(unittest.TestCase):
+    def assert_rejected(self, workload, message):
+        result = simulate(workload)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+
+    def test_page_references(self):
+        for refs in [",1", "0,,1", "0,"]:
+            with self.subTest(refs=refs):
+                self.assert_rejected(f"process A\ncpu 2 refs={refs}\nend\n", "empty page reference")
+        self.assert_rejected("process A\ncpu 2 refs=0 refs=1\nend\n", "duplicate refs")
+        long_list = "0" * 4095 + ",5"
+        self.assert_rejected(f"process A\ncpu 2 refs={long_list}\nend\n", "page reference outside")
+
+
 if __name__ == "__main__":
     unittest.main()
