@@ -47,9 +47,21 @@ FAIL once it is.
 | Final, Theme 8 | recovery experiment `tools/run_experiments.sh recovery` | done, tests pass |
 | Final, Theme 4 | Stride scheduling (`--sched stride`, `tickets=<n>`) in `src/sched.c` | done, tests pass |
 | Final, Theme 4 | Stride share experiment `tools/run_experiments.sh stride` | done, tests pass |
+| Final | live demo in the browser, `demo/` | done |
 
 Scheduler checks use `workloads/arrivals.txt` with `--quantum 2 --no-paging`.
 The hand-computed Clock trace is in `workloads/paging_clock.txt`.
+
+## Live demo
+
+```
+make
+python3 demo/server.py      # then open http://localhost:8000
+```
+
+The page runs `./ossim` and shows its trace step by step: CPU timeline,
+resource-allocation graph, frames, disk head and CPU shares. The parts to
+show are listed in `DEMO.md`.
 
 ## Checkpoint 2 submission
 

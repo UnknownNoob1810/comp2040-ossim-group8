@@ -2,7 +2,27 @@
 
 Run all commands from the repository root (`comp2040-ossim-group8/`) on Linux, macOS, or WSL.
 
-Use screenshots of simulator output in the 12-minute presentation. Keep a built simulator in a terminal for Q&A.
+The live demo is a page in the browser that runs the simulator (next section). The commands below it do the same in a terminal.
+
+## Live demo in the browser
+
+```bash
+make
+python3 demo/server.py        # then open http://localhost:8000
+```
+
+In GitHub Codespaces, open port 8000 from the **Ports** tab. Python 3 is enough, nothing has to be installed. `python3 demo/server.py 9000` uses another port.
+
+`demo/server.py` runs `./ossim` with the arguments shown in the page, plus `--trace --gantt`. `demo/index.html` reads that output and draws it one step at a time. The **Input workload** box marks the operation each process is at. There are no stored results. The arguments can be edited in the page (for example another `--quantum`), and **Run** starts the simulator again.
+
+| Part | What to show |
+|---|---|
+| CPU scheduling | The same six jobs under all six schedulers. The results table compares the averages. |
+| Paging | FIFO 15 and LRU 12 faults with 3 frames. Belady: FIFO goes from 9 to 10 faults with 4 frames. |
+| Disk | Head movement 640, 236, 236 and 322. |
+| All parts together | CPU, page faults, disk and a semaphore in one run. More frames give fewer faults and a higher utilization. |
+| Theme 4: Stride | Order A B C A B A in the first 6 ticks. After 300 ticks Stride gives 150/100/50, MLFQ 100/100/100. |
+| Theme 8: Deadlock recovery | **Detection only**: A and B stay blocked. **least-cpu** aborts B, **most-held** aborts A. The hub runs show a case where most-held is better. |
 
 ## Presentation timing
 

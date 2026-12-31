@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ossim live demo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #191919; --muted: #666; --line: #dcdcdc; --accent: #1b64be; --bad: #c62f30; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f6f6; color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1360px; margin: 0 auto; padding: 14px 20px 30px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px; }
+  button, select, input { font: inherit; color: inherit; background: #fff; border: 1px solid #bbb;
+    border-radius: 5px; padding: 5px 11px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { color: #aaa; cursor: default; border-color: var(--line); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 9px; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
+  .mono, #output, #args { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 13px; }
+  #args { flex: 1; min-width: 260px; }
+  #slider { flex: 1; min-width: 140px; padding: 0; }
+  #caption { font-size: 17px; font-weight: 600; min-height: 25px; }
+  #caption.bad, .bad { color: var(--bad); }
+  #columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+  #programs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
+    max-height: 430px; overflow: auto; }
+  .program { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; font-size: 13px; }
+  .program b, .program small { display: block; }
+  .program small { color: var(--muted); margin-bottom: 4px; }
+  .op { padding: 0 5px; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+  .op.done, .op .done { color: #999; }
+  .op.current { background: #e3eefc; border-color: var(--accent); }
+  .op.blocked { background: #fbe9e9; border-color: var(--bad); }
+  .op mark { background: var(--accent); color: #fff; padding: 0 3px; border-radius: 2px; }
+  #output { height: 400px; overflow: auto; margin: 0; white-space: pre; line-height: 1.5; }
+  #output .now { background: #e3eefc; }
+  #output .bad { font-weight: 700; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 3px 16px 3px 0; border-bottom: 1px solid #ececec; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .frames td, .frames th { text-align: center; padding: 3px 0; width: 29px; border: 1px solid var(--line); }
+  .frames.wide td, .frames.wide th { width: 46px; }
+  .frames tr > :first-child { width: 68px; border: 0; text-align: left; }
+  .frames td.new { background: #cce3fd; font-weight: 700; }
+  .scroll { overflow-x: auto; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font: 13px system-ui, sans-serif; fill: var(--ink); }
+  svg text.halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  svg text.muted { fill: var(--muted); font-size: 12px; }
+  .note { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) { #columns { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ossim live demo</h1>
+    <nav class="row" id="scenes" style="margin: 0"></nav>
+  </header>
+
+  <section class="panel">
+    <div class="row" id="variants"></div>
+    <form class="row" id="command">
+      <label class="mono" for="args">./ossim</label>
+      <input id="args" spellcheck="false" autocomplete="off">
+      <button>Run</button>
+    </form>
+    <div class="row">
+      <button id="back">Back</button>
+      <button id="step">Step</button>
+      <button id="play">Play</button>
+      <button id="end">To the end</button>
+      <input id="slider" type="range" min="0" value="0" aria-label="step">
+      <select id="speed" aria-label="speed">
+        <option value="1200">slow</option><option value="500" selected>normal</option><option value="60">fast</option>
+      </select>
+    </div>
+    <div id="caption" aria-live="polite"></div>
+  </section>
+
+  <div id="columns">
+    <div>
+      <section class="panel" id="timelinePanel"><h2>CPU timeline</h2><div id="timeline"></div></section>
+      <section class="panel" id="graphPanel"><h2>Resource-allocation graph</h2><div id="graph"></div>
+        <p class="note">Solid arrow, resource to process: held. Dashed arrow, process to resource: requested and blocked.</p></section>
+      <section class="panel" id="sharePanel"><h2>CPU share so far</h2><div id="share"></div>
+        <p class="note">Black mark: target share, tickets / total tickets.</p></section>
+      <section class="panel" id="framesPanel"><h2>Frames after each page fault</h2><div class="scroll" id="frames"></div></section>
+      <section class="panel" id="diskPanel"><h2>Disk head movement</h2><div id="disk"></div></section>
+      <section class="panel" id="processPanel"><h2>Processes</h2><div class="scroll" id="processes"></div></section>
+    </div>
+    <div>
+      <section class="panel"><h2>Input workload</h2>
+        <p class="mono" id="shared" style="margin: 0 0 8px"></p><div class="mono" id="programs"></div>
+        <p class="note">Gray: done. Blue: current operation, with the next page marked in refs. Red: deadlocked on this operation.</p></section>
+      <section class="panel"><h2>Output of the simulator</h2><pre id="output"></pre></section>
+      <details class="panel"><summary>Workload file with its comments</summary><pre class="mono scroll" id="workload"></pre></details>
+    </div>
+  </div>
+  <section class="panel" id="resultsPanel"><h2>Results of the runs in this part</h2><div class="scroll" id="results"></div></section>
+</main>
+
+<script>
+"use strict";
+
+/* ---- The parts of the demo ------------------------------------------------
+ * Each variant is a button: [label, ossim arguments, value from the textbook
+ * or from the hand computation]. `metrics` are the numbers of the simulator's
+ * report that are compared in the results table. */
+const P1 = "workloads/paging_p1.txt --frames 3 --replace ";
+const BELADY = "workloads/paging_belady.txt --replace ";
+const DISK = "workloads/disk_textbook.txt --no-paging --head 53 --disk ";
+const CPU = "workloads/arrivals.txt --no-paging --quantum 2 --sched ";
+const STRIDE = "workloads/stride_321.txt --no-paging --quantum 1 --sched ";
+const PAIR = "workloads/deadlock_recovery.txt --no-paging --sched rr --quantum 2 --max-ticks 60 --deadlock-every 1";
+const HUB = "workloads/deadlock_recovery_shared.txt --no-paging --sched rr --quantum 2 --max-ticks 40 --deadlock-every 1 --recover ";
+const BOOK = "workloads/deadlock_8_6_2.txt --no-paging --sched rr --quantum 2 --max-ticks 80 --deadlock-every 1";
+
+const SCENES = [
+  { name: "CPU scheduling", metrics: ["avg_waiting", "avg_response", "avg_turnaround", "context_switches"],
+    variants: [["FCFS", CPU + "fcfs"], ["RR", CPU + "rr"],
+      ["SJF", CPU + "sjf", { avg_waiting: "10.00" }], ["SRTF", CPU + "srtf", { avg_waiting: "9.83" }],
+      ["Priority", CPU + "prio", { avg_waiting: "12.83" }], ["MLFQ", CPU + "mlfq", { avg_waiting: "15.33" }]] },
+  { name: "Paging", metrics: ["page_faults", "evictions"],
+    variants: [["FIFO, 3 frames", P1 + "fifo", { page_faults: "15" }], ["LRU, 3 frames", P1 + "lru", { page_faults: "12" }],
+      ["Clock, 3 frames", P1 + "clock"],
+      ["Belady: FIFO, 3 frames", BELADY + "fifo --frames 3", { page_faults: "9" }],
+      ["Belady: FIFO, 4 frames", BELADY + "fifo --frames 4", { page_faults: "10" }],
+      ["Belady: LRU, 4 frames", BELADY + "lru --frames 4", { page_faults: "8" }]] },
+  { name: "Disk", metrics: ["head_movement", "avg_disk_wait"],
+    variants: [["FCFS", DISK + "fcfs", { head_movement: "640" }], ["SSTF", DISK + "sstf", { head_movement: "236" }],
+      ["SCAN", DISK + "scan --direction down", { head_movement: "236" }], ["C-LOOK", DISK + "clook", { head_movement: "322" }]] },
+  { name: "All parts together", metrics: ["finished", "utilization", "page_faults", "head_movement"],
+    variants: [["6 frames", "workloads/mixed.txt --sched rr --quantum 3 --frames 6"],
+      ["24 frames", "workloads/mixed.txt --sched rr --quantum 3 --frames 24"]] },
+  { name: "Theme 4: Stride", metrics: ["cpu ticks", "context_switches"],
+    variants: [["Stride, 6 ticks", STRIDE + "stride --max-ticks 6", { "cpu ticks": "A 3, B 2, C 1" }],
+      ["Stride, 300 ticks", STRIDE + "stride --max-ticks 300", { "cpu ticks": "A 150, B 100, C 50" }],
+      ["MLFQ, 300 ticks", STRIDE + "mlfq --max-ticks 300"]] },
+  { name: "Theme 8: Deadlock recovery", metrics: ["finished", "aborted", "released_instances", "discarded_cpu"],
+    variants: [["Detection only", PAIR],
+      ["least-cpu", PAIR + " --recover least-cpu", { discarded_cpu: "3" }],
+      ["most-held", PAIR + " --recover most-held", { discarded_cpu: "5" }],
+      ["Hub, least-cpu", HUB + "least-cpu", { discarded_cpu: "6" }],
+      ["Hub, most-held", HUB + "most-held", { discarded_cpu: "5" }],
+      ["Sec. 8.6.2, detection only", BOOK], ["Sec. 8.6.2, most-held", BOOK + " --recover most-held"]] },
+];
+
+const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+const color = pid => COLORS[pid - 1] || "#888";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+let scene = SCENES[0];
+let run = null;          /* the run on the screen, made by parseRun() */
+let pos = 0;             /* steps shown so far, 0 = before the first tick */
+let timer = null;        /* set while Play is on */
+let results = new Map(); /* ossim arguments -> row of the results table */
+
+/* ---- Reading the output of ossim ---------------------------------------- */
+
+function parseRun(args, label, data) {
+  const lines = data.output.trimEnd().split("\n");
+  const r = { args, label, lines, workload: data.workload, procs: [], resources: [], shared: [], cpu: [], steps: [], summary: {} };
+
+  for (const raw of data.workload.split("\n")) {
+    const line = raw.replace(/#.*/, "").trim(), word = line.split(/\s+/);
+    if (line === "" || word[0] === "end") continue;
+    if (word[0] === "resource") r.resources.push({ name: word[1], total: +word[2] });
+    if (word[0] === "resource" || word[0] === "semaphore") r.shared.push(line);
+    else if (word[0] === "process")
+      r.procs.push({ pid: r.procs.length + 1, name: word[1], attributes: word.slice(2).join(" "), ops: [],
+                     tickets: +(line.match(/tickets=(\d+)/) || [0, 1])[1] });
+    else   /* an operation of the last process: cpu, io, disk, wait, ... */
+      r.procs[r.procs.length - 1].ops.push({ type: word[0], length: +word[1], text: line,
+                                             refs: (line.match(/refs=(\S+)/) || [0, ""])[1] });
+  }
+
+  /* cpu[t] = pid that ran in tick t, 0 = idle, "K" = page-fault handling. */
+  const gantt = lines.find(l => /^\s+\[\d+-\d+\]/.test(l)) || "";
+  for (const m of gantt.matchAll(/\[(\d+)-(\d+)\] (?:P(\d+)|(K)|idle)/g))
+    for (let t = +m[1]; t <= +m[2]; t++) r.cpu[t] = m[4] || +(m[3] || 0);
+
+  /* The report starts at WARNING or at the blank line before "=== ossim". */
+  let end = lines.findIndex(l => l.startsWith("WARNING") || l.startsWith("=== ossim"));
+  if (lines[end - 1] === "") end--;
+  for (const line of lines.slice(lines.indexOf("summary")))
+    for (const m of line.matchAll(/(\w+)=(\S+)/g)) r.summary[m[1]] = m[2];
+  r.summary["cpu ticks"] = r.procs.map(p => p.name + " " + r.cpu.filter(x => x === p.pid).length).join(", ");
+
+  /* One step is one tick in which something happened. DEADLOCK and RECOVER
+   * start a step of their own, so that they can be shown one after another.
+   * A step is { t, to }: lines[0..to-1] have been printed when it is over. */
+  let t = -1;
+  for (let i = 0; i < end; i++) {
+    const m = lines[i].match(/^\[t=\s*(\d+)\]/) || lines[i].match(/^(?:DEADLOCK|RECOVER) t=(\d+)/);
+    const own = !lines[i].startsWith("[");
+    if (+m[1] !== t || own) {
+      for (let k = t + 1; k < +m[1]; k++) if (r.cpu[k]) r.steps.push({ t: k, to: i });
+      r.steps.push({ t: +m[1], to: i });
+      t = +m[1];
+    }
+    r.steps[r.steps.length - 1].to = i + 1;
+  }
+  for (let k = t + 1; k < r.cpu.length; k++) if (r.cpu[k]) r.steps.push({ t: k, to: end });
+  r.steps.push({ t: r.cpu.length - 1, to: lines.length, report: true });
+  return r;
+}
+
+/* Read the trace again from the start up to step n and collect the state. */
+function stateAt(r, n) {
+  const step = n > 0 ? r.steps[n - 1] : { t: -1, to: 0 };
+  const s = { t: step.t, state: {}, op: {}, held: {}, request: {}, deadlocked: [], victim: 0,
+              frames: [], faults: [], moves: [] };
+  for (const p of r.procs) { s.state[p.pid] = "NEW"; s.op[p.pid] = 0; s.held[p.pid] = {}; }
+  const onDisk = new Set(), aborted = new Set();
+
+  for (const raw of r.lines.slice(0, step.to)) {
+    const line = raw.replace(/^\[t=\s*\d+\] /, "");
+    let m;
+
+    /* s.op[pid] = number of operations the process has completed. A disk
+     * operation has no line of its own when it ends: it is over when the
+     * process appears again. An aborted process completes nothing more. */
+    if ((m = line.match(/^(DISK submit file-io )?P(\d+) /))) {
+      if (onDisk.delete(m[2])) s.op[m[2]]++;
+      if (m[1]) onDisk.add(m[2]);
+      if (/ aborted$/.test(line)) aborted.add(m[2]);
+      if (!aborted.has(m[2]) &&
+          /^P\d+ (finished cpu burst|io done|granted|signal|release|(wait|acquire)\(.*->)/.test(line)) s.op[m[2]]++;
+    }
+    if ((m = line.match(/ wakes P(\d+)$/))) s.op[m[1]]++;
+
+    if ((m = line.match(/^P(\d+) \(.*\) \w+ -> (\w+)$/))) {
+      s.state[m[1]] = m[2];
+      if (m[2] === "TERMINATED") s.frames = s.frames.map(f => f && f.pid === +m[1] ? null : f);
+    } else if ((m = line.match(/^P(\d+) acquire\((.+),(\d+)\) blocks/))) {
+      s.request[m[1]] = { res: m[2], n: +m[3] };
+    } else if ((m = line.match(/^P(\d+) acquire\((.+),(\d+)\) ->/))) {
+      s.held[m[1]][m[2]] = (s.held[m[1]][m[2]] || 0) + +m[3];
+    } else if ((m = line.match(/^P(\d+) granted (\d+) of '(.+)'/))) {
+      s.held[m[1]][m[3]] = (s.held[m[1]][m[3]] || 0) + +m[2];
+      delete s.request[m[1]];
+      s.deadlocked = s.deadlocked.filter(pid => pid !== +m[1]);
+    } else if ((m = line.match(/^P(\d+) release\((.+),(\d+)\)/))) {
+      s.held[m[1]][m[2]] -= +m[3];
+    } else if ((m = line.match(/^P(\d+) \(.*\) aborted/))) {
+      delete s.request[m[1]];
+      s.deadlocked = s.deadlocked.filter(pid => pid !== +m[1]);
+    } else if ((m = line.match(/^DEADLOCK t=\d+ pids: (.*)/))) {
+      s.deadlocked = m[1].trim().split(/\s+/).map(Number);
+    } else if ((m = line.match(/^RECOVER t=\d+ pid=(\d+)/))) {
+      s.victim = +m[1];
+    } else if ((m = line.match(/^P(\d+) page (\d+) FAULT: .*frame (\d+)$/))) {
+      s.frames[+m[3]] = { pid: +m[1], page: +m[2] };
+      s.faults.push({ pid: +m[1], page: +m[2], frame: +m[3], frames: s.frames.slice() });
+    } else if ((m = line.match(/^DISK start (\S+) P(\d+) cyl (\d+) \(move (\d+)/))) {
+      s.moves.push({ kind: m[1], cyl: +m[3], move: +m[4] });
+    }
+  }
+  s.used = r.procs.map(p => r.cpu.slice(0, s.t + 1).filter(x => x === p.pid).length);
+  return s;
+}
+
+/* ---- Drawing ------------------------------------------------------------ */
+
+const who = pid => `P${pid} (${run.procs[pid - 1].name})`;
+const text = (x, y, s, extra = "") => `<text x="${x}" y="${y}" ${extra}>${esc(s)}</text>`;
+
+function table(head, rows) {
+  return `<table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>` +
+         rows.map(row => `<tr>${row.map(c => `<td>${c}</td>`).join("")}</tr>`).join("") + "</table>";
+}
+
+/* The sentence above the pictures: what happened in the current step. */
+function caption(s) {
+  if (pos === 0) return ["Ready. Press Step or Play.", false];
+  const step = run.steps[pos - 1];
+  const from = pos > 1 ? run.steps[pos - 2].to : 0;
+  const lines = run.lines.slice(from, step.to);
+  const find = re => { for (const l of lines) { const m = l.match(re); if (m) return m; } return null; };
+  let m;
+  if (step.report) {
+    m = find(/^WARNING: (.*?) \(/);
+    return m ? [`Stopped at the tick limit: ${m[1]}.`, s.deadlocked.length > 0]
+             : [`End of the run: ${run.summary.finished} processes finished, ${run.summary.aborted} aborted.`, false];
+  }
+  if (find(/^DEADLOCK/)) return [`Tick ${s.t}: deadlock detected, ${s.deadlocked.map(who).join(", ")}.`, true];
+  if ((m = find(/^RECOVER .*policy=(\S+) released=(\d+) discarded_cpu=(\d+)/)))
+    return [`Tick ${s.t}: ${m[1]} aborts ${who(s.victim)}, ${m[2]} instance(s) released, ${m[3]} CPU ticks discarded.`, true];
+
+  const parts = [];
+  const on = run.cpu[s.t];
+  parts.push(on === "K" ? "the kernel handles a page fault" : on ? `${who(on)} runs` : "the CPU is idle");
+  if ((m = find(/P(\d+) page (\d+) FAULT: free frame (\d+)/))) parts.push(`page ${m[2]} goes to free frame ${m[3]}`);
+  if ((m = find(/P\d+ page (\d+) FAULT: evict P\d+ page (\d+) from frame (\d+)/)))
+    parts.push(`page ${m[1]} replaces page ${m[2]} in frame ${m[3]}`);
+  if ((m = find(/P(\d+) acquire\((.+),(\d+)\) blocks/))) parts.push(`${who(m[1])} blocks on ${m[3]} of ${m[2]}`);
+  if ((m = find(/DISK start \S+ P\d+ cyl (\d+) \(move (\d+)/))) parts.push(`the disk head moves ${m[2]} to cylinder ${m[1]}`);
+  if ((m = find(/P(\d+) \(.*\) terminated/))) parts.push(`${who(m[1])} terminates`);
+  return [`Tick ${s.t}: ${parts.join(", ")}.`, false];
+}
+
+function drawTimeline(s) {
+  const left = 100, width = 760, rowH = 26, total = run.cpu.length;
+  const rows = run.procs.map(p => ({ key: p.pid, label: who(p.pid), fill: color(p.pid) }));
+  if (run.cpu.includes("K")) rows.push({ key: "K", label: "kernel", fill: "#777" });
+  const x = t => left + t * width / total;
+  let out = "";
+  rows.forEach((row, i) => {
+    const y = 4 + i * rowH;
+    out += text(0, y + 15, row.label) + `<line x1="${left}" x2="${left + width}" y1="${y + 23}" y2="${y + 23}" stroke="#ececec"/>`;
+    for (let a = 0; a <= s.t; a++) {
+      if (run.cpu[a] !== row.key) continue;
+      let b = a;
+      while (b < s.t && run.cpu[b + 1] === row.key) b++;
+      out += `<rect x="${x(a)}" y="${y}" width="${Math.max(x(b + 1) - x(a) - (total < 120 ? 1.5 : 0), 1)}" height="19" fill="${row.fill}">` +
+             `<title>${esc(row.label)}: ticks ${a} to ${b}</title></rect>`;
+      a = b;
+    }
+  });
+  const bottom = 4 + rows.length * rowH;
+  const gap = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 20000].find(g => total / g <= 16) || total;
+  for (let t = 0; t <= total; t += gap) out += text(x(t), bottom + 14, t, 'class="muted" text-anchor="middle"');
+  if (s.t >= 0) out += `<line x1="${x(s.t + 1)}" x2="${x(s.t + 1)}" y1="0" y2="${bottom}" stroke="#191919" stroke-dasharray="3 3"/>`;
+  return `<svg viewBox="0 0 ${left + width + 14} ${bottom + 20}">${out}</svg>`;
+}
+
+function drawGraph(s) {
+  const W = 760, top = 48, bottom = 232;
+  const px = pid => W * (pid - 0.5) / run.procs.length;
+  const rx = name => W * (run.resources.findIndex(r => r.name === name) + 0.5) / run.resources.length;
+  let edges = "", nodes = "";
+  const arrow = (x1, y1, x2, y2, n, red, dashed) => {
+    const c = red ? "#c62f30" : "#555";
+    /* The number sits near the process end, where arrows are far apart. */
+    const k = dashed ? 0.18 : 0.62;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="2" ` +
+           `${dashed ? 'stroke-dasharray="6 4"' : ""} marker-end="url(#${red ? "red" : "gray"})"/>` +
+           `<circle cx="${x1 + (x2 - x1) * k}" cy="${y1 + (y2 - y1) * k}" r="10" fill="#fff"/>` +
+           text(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k + 5, n, 'text-anchor="middle"');
+  };
+  for (const p of run.procs) {
+    const red = s.deadlocked.includes(p.pid), dead = s.state[p.pid] === "TERMINATED";
+    for (const [res, n] of Object.entries(s.held[p.pid]))
+      if (n > 0) edges += arrow(rx(res) - 9, bottom - 24, px(p.pid) - 9, top + 28, n, red, false);
+    const q = s.request[p.pid];
+    if (q) edges += arrow(px(p.pid) + 9, top + 28, rx(q.res) + 9, bottom - 26, q.n, red, true);
+    const aborted = s.victim === p.pid || run.lines.slice(0, pos ? run.steps[pos - 1].to : 0)
+      .some(l => l.includes(`RECOVER`) && l.includes(` pid=${p.pid} `));
+    const note = aborted ? (dead ? "aborted" : "victim") : dead ? "finished" : red ? "deadlocked" : s.state[p.pid].toLowerCase();
+    nodes += `<circle cx="${px(p.pid)}" cy="${top}" r="25" fill="${dead ? "#eee" : "#fff"}" stroke="${red || aborted ? "#c62f30" : "#191919"}" stroke-width="2"/>` +
+             text(px(p.pid), top + 5, run.procs[p.pid - 1].name, 'text-anchor="middle"') +
+             text(px(p.pid), 14, note, 'class="muted" text-anchor="middle"');
+  }
+  for (const r of run.resources) {
+    const held = run.procs.reduce((sum, p) => sum + (s.held[p.pid][r.name] || 0), 0);
+    nodes += `<rect x="${rx(r.name) - 27}" y="${bottom - 23}" width="54" height="42" rx="3" fill="#fff" stroke="#191919" stroke-width="2"/>` +
+             text(rx(r.name), bottom + 3, r.name, 'text-anchor="middle"') +
+             text(rx(r.name), bottom + 36, `${r.total - held} of ${r.total} free`, 'class="muted" text-anchor="middle"');
+  }
+  const marker = (id, c) => `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8z" fill="${c}"/></marker>`;
+  return `<svg viewBox="0 0 ${W} ${bottom + 44}"><defs>${marker("gray", "#555")}${marker("red", "#c62f30")}</defs>${edges}${nodes}</svg>`;
+}
+
+function drawShare(s) {
+  const left = 100, width = 560, total = run.procs.reduce((a, p) => a + p.tickets, 0);
+  const ran = s.used.reduce((a, b) => a + b, 0);
+  let out = "";
+  run.procs.forEach((p, i) => {
+    const y = 4 + i * 32, share = ran ? s.used[i] / ran : 0, target = p.tickets / total;
+    out += text(0, y + 16, who(p.pid)) +
+      `<rect x="${left}" y="${y}" width="${width}" height="22" fill="#f1f1f1"/>` +
+      `<rect x="${left}" y="${y}" width="${share * width}" height="22" fill="${color(p.pid)}"/>` +
+      `<rect x="${left + target * width - 1.5}" y="${y - 3}" width="3" height="28" fill="#191919"/>` +
+      text(left + width + 10, y + 16, `${(share * 100).toFixed(1)}%  (target ${(target * 100).toFixed(1)}%)`);
+  });
+  return `<svg viewBox="0 0 866 ${run.procs.length * 32 + 4}">${out}</svg>`;
+}
+
+function drawFrames(s) {
+  const count = +(run.args.match(/--frames\s+(\d+)/) || [0, 64])[1];
+  const many = run.procs.length > 1;
+  const shown = s.faults.slice(many ? -12 : -22);
+  const cell = f => f ? (many ? `P${f.pid}:${f.page}` : f.page) : "";
+  let html = `<table class="frames ${many ? "wide" : ""}"><tr><th>page</th>${shown.map(f => `<th>${cell(f)}</th>`).join("")}</tr>`;
+  for (let i = 0; i < Math.min(count, 24); i++)
+    html += `<tr><td>frame ${i}</td>${shown.map(f => `<td class="${f.frame === i ? "new" : ""}">${cell(f.frames[i])}</td>`).join("")}</tr>`;
+  return html + `</table><p class="note">${s.faults.length} page fault(s) so far. Blue: the page loaded by this fault.</p>`;
+}
+
+function drawDisk(s) {
+  const cyl = +(run.args.match(/--cylinders\s+(\d+)/) || [0, 200])[1];
+  const head = +(run.args.match(/--head\s+(\d+)/) || [0, 0])[1];
+  const total = run.lines.filter(l => l.includes("DISK start")).length;
+  const gap = Math.min(26, 420 / total), x = c => 20 + c * 780 / (cyl - 1), y = i => 34 + i * gap;
+  const points = [head, ...s.moves.map(m => m.cyl)];
+  let out = "";
+  for (const c of [0, 1, 2, 3].map(i => Math.round(i * cyl / 4)).concat(cyl - 1)) {
+    out += `<line x1="${x(c)}" x2="${x(c)}" y1="20" y2="${y(total) + 8}" stroke="#ececec"/>` + text(x(c), 13, c, 'class="muted" text-anchor="middle"');
+  }
+  out += `<polyline fill="none" stroke="#257de0" stroke-width="2" points="${points.map((c, i) => x(c) + "," + y(i)).join(" ")}"/>`;
+  points.forEach((c, i) => {
+    out += `<circle cx="${x(c)}" cy="${y(i)}" r="${total > 16 ? 2.5 : 4.5}" fill="#257de0"><title>cylinder ${c}</title></circle>`;
+    if (total <= 16) out += text(x(c) + 9, y(i) + 5, c, 'class="halo"');
+  });
+  const moved = s.moves.reduce((a, m) => a + m.move, 0);
+  return `<svg viewBox="0 0 830 ${y(total) + 14}">${out}</svg><p class="note">Cylinder from left to right, first request at the top. Total movement so far: ${moved}.</p>`;
+}
+
+function drawProcesses(s) {
+  const head = ["process", "state", "CPU ticks used"];
+  const strides = isStrideHandCase();
+  if (hasTickets()) head.push("tickets");
+  if (strides) head.push("pass");
+  if (run.resources.length) head.push("holds", "waits for");
+  /* Stride adds scale / tickets to the pass for each CPU tick. With no
+   * blocking and equal arrivals, the pass is ticks * scale / tickets. The
+   * scale 6 is the one of the hand computation in the workload file. */
+  const rows = run.procs.map((p, i) => {
+    const row = [`<span class="swatch" style="background:${color(p.pid)}"></span>${esc(who(p.pid))}`,
+                 s.state[p.pid].toLowerCase(), s.used[i]];
+    if (hasTickets()) row.push(p.tickets);
+    if (strides) row.push(s.used[i] * 6 / p.tickets);
+    if (run.resources.length) {
+      const q = s.request[p.pid];
+      row.push(esc(Object.entries(s.held[p.pid]).filter(e => e[1] > 0).map(e => `${e[1]} ${e[0]}`).join(", ")) || "-",
+               q ? esc(`${q.n} ${q.res}`) : "-");
+    }
+    return row;
+  });
+  return table(head, rows) + (strides ? '<p class="note">Pass with scale 6, as in the hand computation: ticks used x 6 / tickets. The smallest pass runs next, ties go to the lowest pid.</p>' : "");
+}
+
+/* The operations of each process, with the current one marked. */
+function drawPrograms(s) {
+  return run.procs.map((p, i) => {
+    let before = 0;        /* CPU ticks of the bursts above this one */
+    const ops = p.ops.map((op, k) => {
+      const current = k === s.op[p.pid] && s.state[p.pid] !== "TERMINATED";
+      let html = esc(op.text), cls = k < s.op[p.pid] ? "done" : "";
+      if (current) cls = s.deadlocked.includes(p.pid) ? "blocked" : "current";
+      if (op.type === "cpu") {
+        const ran = s.used[i] - before;
+        before += op.length;
+        if (current) {
+          html = `cpu ${op.length} (${ran} done)`;
+          if (op.refs) {   /* gray: pages already used, marked: the next one */
+            const refs = op.refs.split(","), next = ran % refs.length;
+            html += " refs=" + refs.map((page, j) => j === next ? `<mark>${page}</mark>`
+              : j < next ? `<span class="done">${page}</span>` : page).join(",");
+          }
+        }
+      }
+      return `<div class="op ${cls}">${html}</div>`;
+    });
+    return `<div class="program"><b>${esc(who(p.pid))}</b><small>${esc(p.attributes)}</small>${ops.join("")}</div>`;
+  }).join("");
+}
+
+const hasTickets = () => /tickets=/.test(run.workload.replace(/#.*/g, ""));
+const isStrideHandCase = () => /stride_321/.test(run.args) && /--sched\s+stride/.test(run.args);
+
+function drawResults() {
+  const head = ["run", ...scene.metrics, "expected"];
+  const rows = [...results.values()].map(({ label, summary, expect }) => {
+    const [key, value] = Object.entries(expect || {})[0] || [];
+    const verdict = !key ? "-" : summary[key] === value ? `${key} ${value}: matches`
+                                                        : `<span class="bad">${key} ${value}: differs</span>`;
+    return [esc(label), ...scene.metrics.map(m => esc(summary[m] || "-")), verdict];
+  });
+  $("resultsPanel").hidden = rows.length === 0;
+  $("results").innerHTML = table(head, rows);
+}
+
+function draw() {
+  const s = stateAt(run, pos), last = pos === run.steps.length;
+  const [message, bad] = caption(s);
+  $("caption").textContent = message;
+  $("caption").className = bad ? "bad" : "";
+  $("back").disabled = pos === 0;
+  $("step").disabled = $("end").disabled = last;
+  $("play").textContent = timer ? "Pause" : "Play";
+  $("slider").max = run.steps.length;
+  $("slider").value = pos;
+
+  const paging = !/--no-paging/.test(run.args);
+  const show = (id, on, make) => { $(id + "Panel").hidden = !on; if (on) $(id).innerHTML = make(s); };
+  show("timeline", run.cpu.some(x => x), drawTimeline);
+  show("graph", run.resources.length > 0, drawGraph);
+  show("share", hasTickets(), drawShare);
+  show("frames", paging, drawFrames);
+  show("disk", run.lines.some(l => l.includes("DISK start file-io")), drawDisk);
+  $("processes").innerHTML = drawProcesses(s);
+  $("shared").textContent = run.shared.join(", ");
+  $("shared").hidden = run.shared.length === 0;
+  $("programs").innerHTML = drawPrograms(s);
+
+  /* The output appears line by line, the lines of this step are marked. */
+  const from = pos > 1 ? run.steps[pos - 2].to : 0, to = pos > 0 ? run.steps[pos - 1].to : 0;
+  $("output").innerHTML = run.lines.slice(0, to).map((line, i) => {
+    const important = /^(DEADLOCK|RECOVER|WARNING)/.test(line);
+    return `<span class="${i >= from ? "now" : ""}${important ? " bad" : ""}">${esc(line)}</span>`;
+  }).join("\n");
+  const first = $("output").querySelector(".now");
+  if (first) $("output").scrollTop = first.offsetTop - $("output").offsetTop - 200;
+
+  if (last && !results.has(run.args)) {
+    results.set(run.args, run);
+    drawResults();
+  }
+}
+
+/* ---- Buttons ------------------------------------------------------------ */
+
+function go(n) {
+  pos = Math.max(0, Math.min(n, run.steps.length));
+  if (pos === run.steps.length) pause();
+  draw();
+}
+function pause() { clearInterval(timer); timer = null; }
+function play() {
+  if (timer) { pause(); draw(); return; }
+  if (pos === run.steps.length) pos = 0;
+  timer = setInterval(() => go(pos + 1), +$("speed").value);
+  go(pos + 1);
+}
+
+async function start(args, label, expect) {
+  pause();
+  $("args").value = args;
+  for (const b of $("variants").children) b.classList.toggle("on", b.dataset.args === args);
+  let data;
+  try {
+    data = await (await fetch("/run?args=" + encodeURIComponent(args))).json();
+  } catch (err) {
+    data = { error: "no answer from demo/server.py, is it still running?" };
+  }
+  if (data.error) {
+    $("caption").textContent = data.error;
+    $("caption").className = "bad";
+    return;
+  }
+  run = parseRun(args, label, data);
+  run.expect = expect;
+  $("workload").textContent = data.workload;
+  go(0);
+}
+
+function openScene(next) {
+  scene = next;
+  results = new Map();
+  drawResults();
+  for (const b of $("scenes").children) b.classList.toggle("on", b.textContent === scene.name);
+  $("variants").replaceChildren(...scene.variants.map(([label, args, expect]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.dataset.args = args;
+    b.onclick = () => start(args, label, expect);
+    return b;
+  }));
+  const [label, args, expect] = scene.variants[0];
+  start(args, label, expect);
+}
+
+for (const s of SCENES) {
+  const b = document.createElement("button");
+  b.textContent = s.name;
+  b.onclick = () => openScene(s);
+  $("scenes").append(b);
+}
+$("command").onsubmit = e => {
+  e.preventDefault();
+  const args = $("args").value.trim();
+  const known = scene.variants.find(v => v[1] === args);
+  if (known) start(args, known[0], known[2]); else start(args, args);
+};
+$("step").onclick = () => { pause(); go(pos + 1); };
+$("back").onclick = () => { pause(); go(pos - 1); };
+$("end").onclick = () => go(run.steps.length);
+$("play").onclick = play;
+$("slider").oninput = e => { pause(); go(+e.target.value); };
+$("speed").onchange = () => { if (timer) { pause(); play(); } };
+
+openScene(SCENES[0]);
+</script>
+</body>
+</html>
